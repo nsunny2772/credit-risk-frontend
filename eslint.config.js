@@ -3,7 +3,7 @@ import tseslint from "typescript-eslint";
 import globals from "globals";
 import hooks from "eslint-plugin-react-hooks";
 export default tseslint.config(
-  { ignores: ["dist/**", "coverage/**", "node_modules/**"] },
+  { ignores: ["dist/**", "coverage/**", "node_modules/**", ".npm/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
