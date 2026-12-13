@@ -1,0 +1,16 @@
+node_modules
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+
+AGENTS.md
+V1_CHECKLIST.md
+CODING_PATTERNS.md
+PROJECT_BRIEF.md
+
+DESIGN_STANDARDS.md
+.npm/
