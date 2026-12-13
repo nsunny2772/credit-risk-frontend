@@ -70,3 +70,64 @@ GitHub Actions validates pull requests targeting `main`, pushes to `main` and ma
 Use the Amazon Linux 2023 build image, Node.js 24, npm 11 and the `dist` artifact directory. Configure `VITE_WORKBENCH_PREVIEW=true` in Amplify for the initial read-only preview. Live mode needs a hosted HTTPS backend with an appropriate access setup; the current localhost-only backend is not reachable from the deployed frontend.
 
 See [Frontend deployment](docs/frontend-deployment.md) for console settings, branch protection, routing, troubleshooting and migration status. GitHub no longer authenticates to AWS or uploads frontend artifacts. Private document storage and Textract integrations remain in the backend.
+
+## Automated GitHub releases
+
+`.github/workflows/release.yml` uses Google's Release Please action v5.0.2, pinned to its verified commit. Each push to `main` creates or updates one release PR targeting `main` when releasable changes exist. Merging that PR publishes the matching Git tag and GitHub Release with release notes. It updates `CHANGELOG.md`, `package.json`, `package-lock.json` (including its root package version) and `.release-please-manifest.json` together. No npm package is published; this frontend remains private.
+
+The repository was inspected on 13 December 2026: the package and lockfile both contain `0.1.0`, and the remote has no Git tags or GitHub Releases. The manifest starts empty because there is no previous release. `initial-version: 1.0.0` selects the first release, not a permanent version override. Release Please will propose `v1.0.0` in its first release PR containing releasable commits. Package versions stay unchanged until that PR is merged. Existing feature history is included; no bootstrap SHA hides it. The first generated PR creates the changelog rather than this setup fabricating historical releases.
+
+Subsequent releases use the default Conventional Commits policy:
+
+| Commit                   | Example                                                                                                   | Change after 1.0.0      |
+| ------------------------ | --------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `fix:`                   | `fix(upload): show failed uploads correctly`                                                              | `1.0.1`                 |
+| `feat:`                  | `feat(policy): add source page navigation`                                                                | `1.1.0`                 |
+| Breaking change          | `feat!: replace the assessment response contract`                                                         | `2.0.0`                 |
+| Breaking footer          | `fix(api): revise fields`, followed by a blank line and `BREAKING CHANGE: remove the old response fields` | `2.0.0`                 |
+| Non-breaking maintenance | `docs:`, `chore:`, `ci:`, `refactor:`, `test:`                                                            | No release on their own |
+
+The highest applicable bump wins when multiple changes accumulate. A breaking-change marker takes precedence over a maintenance prefix. Keep Conventional Commit messages in history when merging task branches into `dev` and promoting `dev` into `main`. `Task: ...` PR titles remain fine for merge commits that preserve the original commits. If squash merging, edit the final squash message to a Conventional Commit and preserve any breaking footer; otherwise release changes can disappear from the generated notes. Ordinary release PR titles/bodies and Release Please labels are machine-managed: keep their version and metadata intact.
+
+### Creating and approving a release
+
+1. Merge feature work into `dev` through normal feature PRs, then promote `dev` to `main` through a reviewed PR. CI validates the production promotion; the release workflow does not replace it.
+2. The **Release** workflow on `main` opens or updates the release PR. Review its version, changelog, package/lockfile synchronization and diff. Do not manually create competing tags or release PRs for that version.
+3. Run **Frontend CI** manually on the release PR's head branch, using the exact branch shown by GitHub. In Actions → Frontend CI → Run workflow, select that branch. Alternatively:
+
+   ```sh
+   gh workflow run ci.yml --ref RELEASE_PR_HEAD_BRANCH
+   ```
+
+   Replace `RELEASE_PR_HEAD_BRANCH` with the bot branch; do not select `main`. Verify the resulting **Frontend Checks** run's head SHA equals the release PR's current head. Repeat if Release Please updates the PR or if branch protection requires updating it. Do not bypass required checks.
+
+4. Approve and merge the release PR as a human after the required checks and reviews pass. The resulting human-triggered push to `main` runs Release Please, which creates `vX.Y.Z` and the GitHub Release. There is no auto-merge or direct push to `main`.
+5. Check the Release workflow, tag, release notes and Amplify deployment separately. Bring the release version/changelog/manifest back into `dev` with a normal `main` → `dev` synchronization PR before the next production promotion; preserve the released files when resolving conflicts.
+
+### Required GitHub settings
+
+- Settings → Actions → General → Workflow permissions: enable **Allow GitHub Actions to create and approve pull requests**. The API inspection currently reports this setting disabled (`can_approve_pull_request_reviews=false`). The workflow does not approve PRs; the checkbox is also needed for their creation. An organization policy may prevent changing it.
+- Keep the default token permissions read-only. The release job requests `contents: write` for tags/releases, `pull-requests: write` for release PRs and `issues: write` for release labels. No PAT, AWS credential, GitHub App secret or new repository secret is required; `GITHUB_TOKEN` is built in.
+- Protect `main`: require PRs, human reviews and the existing **Frontend Checks** check. Keep normal restrictions against force pushes/deletion. Ensure repository/organization action policies permit the official `googleapis/release-please-action` at the configured SHA. Tag rules protecting `v*` must permit the release job's legitimate tag creation; do not grant a blanket branch-protection bypass.
+
+GitHub normally suppresses automatic workflow runs for PRs/tags/releases created using `GITHUB_TOKEN`. Consequently, the bot's initial PR and later updates will not start the existing `pull_request` CI automatically. Its manual `workflow_dispatch` event is supported with the built-in token restrictions; a human dispatches CI for the exact release branch as above. This is the explicit approval step needed to keep required CI and avoid another credential. Tag/release-triggered workflows will not automatically run either. Do not remove branch protection to work around this limitation.
+
+### Failed runs, retries and duplicate prevention
+
+Check the **Release** workflow logs first. A 403 creating a PR normally means the Actions PR setting or an organization policy is blocking it. Missing release/tag permissions can also come from repository rules. Fix the cause and rerun the failed job, or dispatch **Release** on `main`. Manual dispatch is guarded to `main`; other branches do no release work.
+
+Runs are serialized with cancellation disabled. Release Please reconciles its existing release PR, manifest, labels and published releases rather than assigning another version on every retry. Preserve its `autorelease: pending`/`autorelease: tagged` labels. Do not delete or move published tags, reset the manifest, pin a permanent `release-as`, or create a second release manually as a recovery shortcut. If a run partially succeeds, compare its intended tag, commit and GitHub Release before retrying. If labels or versions were edited, restore them to the actual release state before rerunning. Repository rules can still cause failures; serialization does not justify overwriting existing releases.
+
+The release PR contains maintenance metadata, so its merge does not itself request another release. Bot-created resources do not recursively trigger release workflows, and the workflow listens only to `main` pushes/manual dispatch, not release/tag events. A rerun can legitimately propose another release when new feature/fix commits have landed since the last release.
+
+### Relationship to Amplify
+
+`ci.yml` remains responsible for validation, and the unchanged `amplify.yml` remains responsible for deployment through Amplify's native GitHub connection. Every merge to `main` can deploy, including ordinary feature promotions and release metadata PRs. A GitHub Release records a version; it does not trigger, gate or prove an Amplify deployment. Amplify still performs its own checks and build. No deployment workflow or webhook is added here.
+
+If Amplify fails but GitHub release publication succeeds, fix or retry Amplify separately; do not recreate the release or move its tag. Conversely, a successful deployment does not prove GitHub release creation succeeded.
+
+### Verification status
+
+Local formatting, lint, TypeScript and production build checks passed. The release config passed validation against the official JSON schema, and workflow triggers, permissions, action pin and concurrency were checked. Package/lock versions remain synchronized at `0.1.0`; existing CI and Amplify files are unchanged. No new dependencies or tests were added. Automatic release PR generation, real semantic bumps, generated changelog/package updates, tag/Release publication, required-check association on a manually dispatched bot branch and unchanged hosted Amplify deployment still require verification after this configuration reaches `main`. No release, tag or PR has been published by the local validation.
+
+References: [Release Please action](https://github.com/googleapis/release-please-action), [manifest configuration](https://github.com/googleapis/release-please/blob/main/docs/manifest-releaser.md), [GitHub workflow triggering restrictions](https://docs.github.com/en/actions/how-tos/writing-workflows/choosing-when-your-workflow-runs/triggering-a-workflow).
