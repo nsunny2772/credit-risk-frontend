@@ -9,9 +9,20 @@
   color: var(--cw-ink);
   font-family: "Unica77 Cohere Web", Inter, Arial, system-ui, sans-serif;
 }
-.cw-sidebar {
+.cw-shell .cw-sidebar {
   background: #071829 !important;
-  position: relative;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  align-self: flex-start;
+}
+.cw-sidebar .ant-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.cw-sidebar .ant-menu {
+  flex-shrink: 0;
 }
 .cw-brand {
   display: flex;
@@ -71,7 +82,7 @@
   padding: 24px;
   color: #eeece7;
   font-size: 12px;
-  margin-top: 100px;
+  margin-top: auto;
   border-top: 1px solid #3b4b55;
 }
 .cw-sidebar-footer p {
@@ -343,5 +354,28 @@
   }
   .cw-shell .ant-space {
     max-width: 100%;
+  }
+}
+
+@media (max-height: 700px) {
+  .cw-brand {
+    padding-block: 16px;
+  }
+  .cw-nav-caption {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .cw-sidebar .ant-menu-item {
+    height: 36px;
+    line-height: 36px;
+    margin-block: 3px;
+  }
+  .cw-sidebar-footer {
+    padding: 16px 24px;
+  }
+}
+@media (max-height: 560px) {
+  .cw-sidebar-footer {
+    display: none;
   }
 }
