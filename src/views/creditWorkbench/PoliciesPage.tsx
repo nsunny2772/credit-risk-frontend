@@ -15,8 +15,10 @@ import {
   Space,
   Table,
   Typography,
+  Upload,
 } from "antd";
 
+import PolicyMetadata from "./PolicyMetadata";
 import api, {
   workbenchError,
   workbenchPreview,
@@ -38,8 +40,6 @@ import type {
   PolicyQuery,
   PolicyUpload,
 } from "@src/types/credit-workbench.types";
-import type { PolicyUploadValues } from "@src/types/workbench-ui.types";
-
 import PolicyRules from "./PolicyRules";
 import PolicyGovernance from "./PolicyGovernance";
 
@@ -52,7 +52,7 @@ const PoliciesPage = () => {
   const [progress, setProgress] = useState(0);
   const [page, setPage] = useState(1);
   const [source, setSource] = useState<DocumentRecord>();
-  const [policyForm] = Form.useForm<PolicyUploadValues>();
+  const [policyForm] = Form.useForm();
   const documents = useQuery({
     queryKey: ["cw", "policies", after],
     queryFn: () => api.documents({ type: "policy", after }),
@@ -60,8 +60,13 @@ const PoliciesPage = () => {
     refetchInterval: (query) =>
       !query.state.error &&
       query.state.dataUpdateCount < POLICY_REFRESH_LIMIT &&
-      query.state.data?.attachments.some((row) =>
-        POLICY_PROCESSING_ACTIVE.includes(row.processingStatus),
+      query.state.data?.attachments.some(
+        (row) =>
+          POLICY_PROCESSING_ACTIVE.includes(row.processingStatus) ||
+          (row.uploadFirst &&
+            ["PENDING", "PROCESSING"].includes(
+              row.metadataStatus ?? "PENDING",
+            )),
       )
         ? POLICY_REFRESH_INTERVAL_MS
         : false,
@@ -151,6 +156,15 @@ const PoliciesPage = () => {
             {
               title: "Upload",
               render: (_, row) => <Status value={row.status} />,
+            },
+            {
+              title: "Metadata",
+              render: (_, row) =>
+                row.uploadFirst ? (
+                  <Status value={row.metadataStatus ?? "PENDING"} />
+                ) : (
+                  "Existing metadata"
+                ),
             },
             {
               title: "Processing",
@@ -294,7 +308,8 @@ const PoliciesPage = () => {
         destroyOnHidden
       >
         <p className="cw-muted">
-          Keep the original PDF and its version together. Maximum file size: 20
+          Upload the PDF first. We extract its metadata automatically and ask
+          you only about missing or uncertain information. Maximum file size: 20
           MB.
         </p>
         <Form
@@ -304,11 +319,10 @@ const PoliciesPage = () => {
           onValuesChange={() => {
             upload.reset();
           }}
-          onFinish={(values: PolicyUploadValues) => {
+          onFinish={() => {
             if (file) {
               setProgress(0);
               upload.mutate({
-                ...values,
                 file,
                 requestKey: crypto.randomUUID(),
                 onProgress: setProgress,
@@ -316,50 +330,25 @@ const PoliciesPage = () => {
             }
           }}
         >
-          <Form.Item
-            name="title"
-            label="Policy title"
-            rules={[{ required: true, max: 200 }]}
+          <Upload.Dragger
+            accept=".pdf,application/pdf"
+            multiple={false}
+            maxCount={1}
+            showUploadList={false}
+            disabled={upload.isPending}
+            beforeUpload={(selected) => {
+              setFile(selected);
+              upload.reset();
+              return false;
+            }}
           >
-            <Input />
-          </Form.Item>
-          <Form.Item
-            name="policyKey"
-            label="Policy reference"
-            rules={[{ required: true, max: 100 }]}
-          >
-            <Input placeholder="small-business-lending" />
-          </Form.Item>
-          <Space wrap align="start">
-            <Form.Item
-              name="policyVersion"
-              label="Version"
-              rules={[{ required: true, max: 100 }]}
-            >
-              <Input placeholder="2026.1" />
-            </Form.Item>
-            <Form.Item
-              name="productCode"
-              label="Loan product"
-              rules={[{ required: true, max: 100 }]}
-            >
-              <Input placeholder="SME_TERM" />
-            </Form.Item>
-          </Space>
-          <div className="cw-file-drop">
-            <strong>Select the original policy PDF</strong>
-            <br />
-            <input
-              aria-label="Policy PDF"
-              type="file"
-              accept=".pdf,application/pdf"
-              disabled={upload.isPending}
-              onChange={(event) => {
-                setFile(event.target.files?.[0]);
-                upload.reset();
-              }}
-            />
-          </div>
+            <Typography.Text strong>
+              Drag and drop the policy PDF
+            </Typography.Text>
+            <Typography.Paragraph>
+              or click to choose a file · Maximum 20 MB
+            </Typography.Paragraph>
+          </Upload.Dragger>
           {file && (
             <p>
               {file.name} · {(file.size / 1024 / 1024).toFixed(2)} MB
@@ -424,6 +413,9 @@ const PoliciesPage = () => {
             Open original PDF
           </Button>
         </Space>
+        {!workbenchPreview && source?.uploadFirst && (
+          <PolicyMetadata document={source} />
+        )}
         {!workbenchPreview && (
           <div className="cw-section">
             <Typography.Text strong>Search indexing</Typography.Text>

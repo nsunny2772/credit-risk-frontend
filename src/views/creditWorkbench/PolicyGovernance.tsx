@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
@@ -36,6 +36,24 @@ const PolicyGovernance = ({ documents }: PolicyGovernanceProps) => {
       (selectedId ?? documents[0]?.policyVersionId),
   );
   const action = Form.useWatch("action", form) ?? "approve";
+  const metadata = useQuery({
+    queryKey: ["cw", "metadata", policy?.id],
+    queryFn: () => {
+      if (!policy) throw new Error("Select a policy version");
+      return api.policyMetadata({ id: policy.id });
+    },
+    enabled: Boolean(policy?.uploadFirst) && !workbenchPreview,
+    retry: false,
+  });
+  useEffect(() => {
+    const values = metadata.data?.metadata?.values;
+    if (values && !form.isFieldTouched("effectiveFrom"))
+      form.setFieldsValue({
+        effectiveFrom: values.effectiveFrom ?? undefined,
+        effectiveTo: values.effectiveUntil ?? undefined,
+      });
+  }, [metadata.data, form]);
+
   const transition = useMutation({
     mutationFn: api.transitionPolicy,
     onSuccess: async () => {
@@ -75,6 +93,17 @@ const PolicyGovernance = ({ documents }: PolicyGovernanceProps) => {
         approval or retirement. Policy approval and executable-rule activation
         are separate decisions.
       </Typography.Paragraph>
+      {metadata.data && (
+        <Alert
+          className="cw-section"
+          type="info"
+          message={
+            metadata.data.approval.independentReviewerRequired
+              ? "Independent approval is required by the current deployment policy"
+              : "Development approval uses a shared, unverified operator; this is not independent review"
+          }
+        />
+      )}
       <Row gutter={[24, 24]}>
         <Col xs={24} lg={11}>
           <Select
@@ -162,7 +191,14 @@ const PolicyGovernance = ({ documents }: PolicyGovernanceProps) => {
             form={form}
             layout="vertical"
             initialValues={{ action: "approve", confirm: false }}
-            disabled={!policy || transition.isPending}
+            disabled={
+              !policy ||
+              transition.isPending ||
+              Boolean(
+                policy.uploadFirst &&
+                metadata.data?.metadata?.status !== "READY",
+              )
+            }
             onFinish={submit}
             onValuesChange={() => transition.reset()}
           >

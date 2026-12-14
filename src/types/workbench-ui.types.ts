@@ -11,12 +11,6 @@ export interface RequestStateProps {
   error: unknown;
   retry: () => void;
 }
-export interface PolicyUploadValues {
-  title: string;
-  policyKey: string;
-  policyVersion: string;
-  productCode: string;
-}
 export interface StartAssessmentValues {
   policyVersionId: string;
   assessmentDate: string;

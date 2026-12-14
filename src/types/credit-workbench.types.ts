@@ -22,6 +22,8 @@ export type ApplicationDraft = Pick<
   | "currency"
 >;
 export interface DocumentRecord {
+  uploadFirst?: boolean;
+  metadataStatus?: string | null;
   id: string;
   type: "policy" | "borrower";
   applicationId: string | null;
@@ -64,10 +66,6 @@ export interface RequestIdentity {
 }
 export interface PolicyUpload extends RequestIdentity {
   file: File;
-  title: string;
-  policyKey: string;
-  policyVersion: string;
-  productCode: string;
   onProgress?: (progress: number) => void;
 }
 export interface SourceReference {

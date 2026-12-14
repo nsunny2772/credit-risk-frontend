@@ -1,6 +1,10 @@
 import axios, { type AxiosRequestConfig } from "axios";
 
 import type {
+  PolicyMetadataResponse,
+  MetadataReviewRequest,
+} from "@src/types/policy-metadata.types";
+import type {
   QueueActivity,
   QueueStateInput,
   DependencyStatus,
@@ -11,7 +15,6 @@ import type {
   StatementSourceInput,
   StatementSource,
 } from "@src/types/financial-verification.types";
-
 import type {
   ExtractionPage,
   PolicyExtractionSelection,
@@ -141,10 +144,6 @@ const createWorkbenchService = () => {
   };
   const uploadPolicy = async ({
     file,
-    title,
-    policyKey,
-    policyVersion,
-    productCode,
     requestKey,
     onProgress,
   }: PolicyUpload) => {
@@ -172,10 +171,6 @@ const createWorkbenchService = () => {
       data: {
         type: "policy",
         documentType: "policy",
-        title,
-        policyKey,
-        policyVersion,
-        productCode,
         fileName: file.name,
         mediaType: "application/pdf",
         byteSize: file.size,
@@ -199,6 +194,33 @@ const createWorkbenchService = () => {
     }
     onProgress?.(100);
     return completed;
+  };
+  const policyMetadata = async ({ id }: Selection) => {
+    const result = await request<PolicyMetadataResponse>({
+      url: `${await root()}/documents/${encodeURIComponent(id)}/metadata`,
+    });
+    return result;
+  };
+  const retryPolicyMetadata = async ({ id }: Selection) => {
+    const result = await request<{ queued: boolean }>({
+      method: "POST",
+      url: `${await root()}/documents/${encodeURIComponent(id)}/metadata/retry`,
+      data: {},
+    });
+    return result;
+  };
+  const reviewPolicyMetadata = async ({
+    id,
+    ...input
+  }: MetadataReviewRequest) => {
+    const result = await request<{
+      metadata: PolicyMetadataResponse["metadata"];
+    }>({
+      method: "POST",
+      url: `${await root()}/documents/${encodeURIComponent(id)}/metadata/review`,
+      data: input,
+    });
+    return result;
   };
   const documentDownload = async ({ id }: Selection) => {
     const result = await request<Download>({
@@ -448,6 +470,9 @@ const createWorkbenchService = () => {
     documents,
     capabilities,
     uploadPolicy,
+    policyMetadata,
+    retryPolicyMetadata,
+    reviewPolicyMetadata,
     documentDownload,
     extraction,
     embeddings,
