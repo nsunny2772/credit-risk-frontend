@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { http } from "@src/interceptor/interceptor";
+import { axiosInstance } from "@src/interceptor/interceptor";
 import { StatementUpload } from "./StatementUpload";
 
 const document = {
@@ -52,7 +52,7 @@ afterEach(() => {
 it("uploads the selected PNG as raw bytes and fetches the saved original as a blob", async () => {
   let saved = false;
   const get = vi
-    .spyOn(http, "get")
+    .spyOn(axiosInstance, "get")
     .mockImplementation(async (path) =>
       path.endsWith("/extractions")
         ? { data: { extractions: [] } }
@@ -62,7 +62,7 @@ it("uploads the selected PNG as raw bytes and fetches the saved original as a bl
             ? { data: new Blob(["test"], { type: "image/png" }) }
             : { data: { documents: saved ? [document] : [] } },
     );
-  const post = vi.spyOn(http, "post").mockImplementation(async () => {
+  const post = vi.spyOn(axiosInstance, "post").mockImplementation(async () => {
     saved = true;
     return { data: document };
   });
@@ -107,9 +107,9 @@ it("uploads the selected PNG as raw bytes and fetches the saved original as a bl
 });
 
 it("retains file and request key across an unconfirmed upload failure", async () => {
-  vi.spyOn(http, "get").mockResolvedValue({ data: { documents: [] } });
+  vi.spyOn(axiosInstance, "get").mockResolvedValue({ data: { documents: [] } });
   const post = vi
-    .spyOn(http, "post")
+    .spyOn(axiosInstance, "post")
     .mockRejectedValue(new Error("test upload failure"));
   show();
   await userEvent.click(
@@ -133,8 +133,8 @@ it("retains file and request key across an unconfirmed upload failure", async ()
 });
 
 it("rejects an oversized PNG before making an upload request", async () => {
-  vi.spyOn(http, "get").mockResolvedValue({ data: { documents: [] } });
-  const post = vi.spyOn(http, "post");
+  vi.spyOn(axiosInstance, "get").mockResolvedValue({ data: { documents: [] } });
+  const post = vi.spyOn(axiosInstance, "post");
   show();
   await userEvent.click(
     screen.getByRole("button", { name: "Upload or view statement" }),
@@ -153,14 +153,14 @@ it("rejects an oversized PNG before making an upload request", async () => {
 });
 
 it("keeps a fulfilled request source read-only even when extraction APIs are available", async () => {
-  vi.spyOn(http, "get").mockImplementation(async (path) => {
+  vi.spyOn(axiosInstance, "get").mockImplementation(async (path) => {
     if (path.endsWith("/content"))
       return { data: new Blob(["synthetic"], { type: "image/png" }) };
     if (path.endsWith("/extractions")) return { data: { extractions: [] } };
     if (path.endsWith("/verifications")) return { data: { verifications: [] } };
     return { data: { documents: [document] } };
   });
-  const post = vi.spyOn(http, "post");
+  const post = vi.spyOn(axiosInstance, "post");
   show(true);
   await userEvent.click(
     screen.getByRole("button", { name: "View verified statement" }),

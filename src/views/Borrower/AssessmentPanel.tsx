@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import {
   Alert,
@@ -22,10 +22,8 @@ import { CalculationDrawer } from "./CalculationDrawer";
 const { getAssessments, runAssessmentOptions } = assessmentService();
 
 export const AssessmentPanel = ({ caseId }: { caseId: string }) => {
-  const queryClient = useQueryClient();
-
   const history = useQuery(getAssessments({ caseId: caseId }));
-  const run = useMutation(runAssessmentOptions({ queryClient }));
+  const run = useMutation(runAssessmentOptions());
   const requestKey = useRef<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>();
   const [inspecting, setInspecting] = useState(false);

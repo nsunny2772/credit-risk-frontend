@@ -1,5 +1,3 @@
-import type { QueryClient } from "@tanstack/react-query";
-
 import type { ActivityEvent } from "@src/models/workbench.model";
 import type {
   InvestigationRun,
@@ -15,27 +13,7 @@ export interface RetryInvestigation
   extends StartInvestigation, InvestigationRetry {
   runId: string;
 }
-export interface EvidenceRequest {
-  id: string;
-  caseId: string;
-  statementId: string;
-  status: "open" | "fulfilled";
-  createdAt: string;
-  fulfilledAt: string | null;
-}
-export interface StatementDocument {
-  id: string;
-  caseId: string;
-  requestId: string;
-  sha256: string;
-  width: number;
-  height: number;
-  createdAt: string;
-}
 
-export interface MutationServiceParams {
-  queryClient: QueryClient;
-}
 export interface IdQueryParams {
   id?: string;
 }
@@ -195,3 +173,6 @@ export interface CreateAssessmentInput {
   caseId: string;
   requestKey: string;
 }
+
+export type { EvidenceRequest } from "@src/models/evidence-request.model";
+export type { StatementDocument } from "@src/models/statement-document.model";

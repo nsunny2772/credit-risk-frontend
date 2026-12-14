@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRef } from "react";
 import { Alert, Button, Card, Space, Table, Tag, Typography } from "antd";
 
@@ -15,11 +15,9 @@ export const StatementRequests = ({
 }: {
   data: Pick<BorrowerWorkspace, "reviewCase" | "evidence">;
 }) => {
-  const queryClient = useQueryClient();
-
   const caseId = data.reviewCase.id;
   const requests = useQuery(getEvidenceRequests({ caseId: caseId }));
-  const mutation = useMutation(requestStatementOptions({ queryClient }));
+  const mutation = useMutation(requestStatementOptions());
   const keys = useRef(new Map<string, string>());
   const requestStatement = (statementId: string) => {
     const requestKey = keys.current.get(statementId) ?? crypto.randomUUID();

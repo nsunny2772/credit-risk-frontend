@@ -1,21 +1,23 @@
+import { deserialize } from "serializr";
+import { generatePath } from "react-router-dom";
 import { queryOptions, mutationOptions } from "@tanstack/react-query";
 
-import { http } from "@src/interceptor/interceptor";
-import type {
-  StatementExtraction,
-  StatementVerification,
-} from "@src/models/statement-extraction.model";
+import { queryClient } from "@src/config/queryClient";
+import { axiosInstance } from "@src/interceptor/interceptor";
+
 import { QueryKey } from "@src/constants/queryKeys";
 import type {
   StatementQueryParams,
   ExtractStatementInput,
-  MutationServiceParams,
   VerifyStatementInput,
 } from "@src/types/legacy-services.types";
+import { API_ROUTES } from "@src/constants/apiRoutes";
+import {
+  StatementExtraction,
+  StatementVerification,
+} from "@src/models/statement-extraction.model";
 
 export const statementExtractionService = () => {
-  const path = (caseId: string, documentId: string) =>
-    `/api/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}`;
   const getStatementExtractions = (params: StatementQueryParams = {}) => {
     const { caseId, documentId } = params;
     return queryOptions({
@@ -26,11 +28,15 @@ export const statementExtractionService = () => {
             "Select the required record before loading its information",
           );
         const response = await (
-          await http.get<{ extractions: StatementExtraction[] }>(
-            `${path(caseId, documentId)}/extractions`,
+          await axiosInstance.get<{ extractions: StatementExtraction[] }>(
+            generatePath(API_ROUTES.GET_STATEMENT_EXTRACTIONS, {
+              caseId: encodeURIComponent(caseId),
+              documentId: encodeURIComponent(documentId),
+            }),
           )
         ).data.extractions;
-        return response;
+        const result = deserialize(StatementExtraction, response);
+        return result;
       },
       refetchInterval: (query) =>
         query.state.data?.some((row) => row.status === "running")
@@ -46,15 +52,19 @@ export const statementExtractionService = () => {
     requestKey,
   }: ExtractStatementInput) => {
     const response = (
-      await http.post<StatementExtraction>(
-        `${path(caseId, documentId)}/extractions`,
+      await axiosInstance.post<StatementExtraction>(
+        generatePath(API_ROUTES.GET_STATEMENT_EXTRACTIONS, {
+          caseId: encodeURIComponent(caseId),
+          documentId: encodeURIComponent(documentId),
+        }),
         {},
         { headers: { "Idempotency-Key": requestKey } },
       )
     ).data;
-    return response;
+    const result = deserialize(StatementExtraction, response);
+    return result;
   };
-  const extractStatementOptions = ({ queryClient }: MutationServiceParams) =>
+  const extractStatementOptions = () =>
     mutationOptions({
       mutationFn: extractStatement,
       retry: false,
@@ -78,11 +88,15 @@ export const statementExtractionService = () => {
             "Select the required record before loading its information",
           );
         const response = await (
-          await http.get<{ verifications: StatementVerification[] }>(
-            `${path(caseId, documentId)}/verifications`,
+          await axiosInstance.get<{ verifications: StatementVerification[] }>(
+            generatePath(API_ROUTES.GET_STATEMENT_VERIFICATIONS, {
+              caseId: encodeURIComponent(caseId),
+              documentId: encodeURIComponent(documentId),
+            }),
           )
         ).data.verifications;
-        return response;
+        const result = deserialize(StatementVerification, response);
+        return result;
       },
       retry: false,
       enabled: Boolean(documentId) && Boolean(caseId),
@@ -96,15 +110,19 @@ export const statementExtractionService = () => {
     requestKey,
   }: VerifyStatementInput) => {
     const response = (
-      await http.post<StatementVerification>(
-        `${path(caseId, documentId)}/verifications`,
+      await axiosInstance.post<StatementVerification>(
+        generatePath(API_ROUTES.GET_STATEMENT_VERIFICATIONS, {
+          caseId: encodeURIComponent(caseId),
+          documentId: encodeURIComponent(documentId),
+        }),
         { extractionId, ...values, confirmed: true },
         { headers: { "Idempotency-Key": requestKey } },
       )
     ).data;
-    return response;
+    const result = deserialize(StatementVerification, response);
+    return result;
   };
-  const verifyStatementOptions = ({ queryClient }: MutationServiceParams) =>
+  const verifyStatementOptions = () =>
     mutationOptions({
       mutationFn: verifyStatement,
       retry: false,

@@ -1,20 +1,24 @@
+import { deserialize } from "serializr";
+import { generatePath } from "react-router-dom";
 import { queryOptions } from "@tanstack/react-query";
 
-import { http } from "@src/interceptor/interceptor";
-import type { SavedAssessment } from "@src/models/assessment.model";
-import type { InvestigationRun } from "@src/models/investigation.model";
-import type {
-  ActivityEvent,
-  PolicyCheckConfiguration,
-  PortfolioBorrower,
-  ReviewQueueData,
-} from "@src/models/workbench.model";
+import { axiosInstance } from "@src/interceptor/interceptor";
+import { SavedAssessment } from "@src/models/assessment.model";
+import { InvestigationRun } from "@src/models/investigation.model";
+import type { ActivityEvent } from "@src/models/workbench.model";
 import { investigationRunSchema } from "@src/shared/utils/investigation";
 import { QueryKey } from "@src/constants/queryKeys";
 import type {
   CaseQueryParams,
   ActivityRecordQueryParams,
 } from "@src/types/legacy-services.types";
+import { API_ROUTES } from "@src/constants/apiRoutes";
+import {
+  PortfolioBorrower,
+  ReviewQueueData,
+  PolicyCheckConfiguration,
+  ActivityPage,
+} from "@src/models/workbench.model";
 
 export const workbenchService = () => {
   const getPortfolio = () => {
@@ -22,9 +26,12 @@ export const workbenchService = () => {
       queryKey: [QueryKey.PORTFOLIO],
       queryFn: async () => {
         const response = await (
-          await http.get<{ borrowers: PortfolioBorrower[] }>("/api/portfolio")
+          await axiosInstance.get<{ borrowers: PortfolioBorrower[] }>(
+            API_ROUTES.GET_PORTFOLIO,
+          )
         ).data.borrowers;
-        return response;
+        const result = deserialize(PortfolioBorrower, response);
+        return result;
       },
       retry: false,
     });
@@ -34,9 +41,10 @@ export const workbenchService = () => {
       queryKey: [QueryKey.REVIEW_QUEUE],
       queryFn: async () => {
         const response = await (
-          await http.get<ReviewQueueData>("/api/review-queue")
+          await axiosInstance.get<ReviewQueueData>(API_ROUTES.GET_REVIEW_QUEUE)
         ).data;
-        return response;
+        const result = deserialize(ReviewQueueData, response);
+        return result;
       },
       retry: false,
     });
@@ -46,11 +54,12 @@ export const workbenchService = () => {
       queryKey: [QueryKey.POLICY_CONFIGURATION],
       queryFn: async () => {
         const response = await (
-          await http.get<{ checks: PolicyCheckConfiguration[] }>(
-            "/api/policies/configuration",
+          await axiosInstance.get<{ checks: PolicyCheckConfiguration[] }>(
+            API_ROUTES.GET_POLICY_CONFIGURATION,
           )
         ).data.checks;
-        return response;
+        const result = deserialize(PolicyCheckConfiguration, response);
+        return result;
       },
       retry: false,
     });
@@ -61,13 +70,16 @@ export const workbenchService = () => {
       queryKey: [QueryKey.ACTIVITY, caseId ?? "all"],
       queryFn: async () => {
         const response = await (
-          await http.get<{ events: ActivityEvent[]; limit: number }>(
+          await axiosInstance.get<{ events: ActivityEvent[]; limit: number }>(
             caseId
-              ? `/api/cases/${encodeURIComponent(caseId)}/activity`
-              : "/api/activity",
+              ? generatePath(API_ROUTES.GET_ACTIVITY, {
+                  caseId: encodeURIComponent(caseId),
+                })
+              : API_ROUTES.ACTIVITY,
           )
         ).data;
-        return response;
+        const result = deserialize(ActivityPage, response);
+        return result;
       },
       retry: false,
     });
@@ -80,8 +92,11 @@ export const workbenchService = () => {
         if (!event) throw new Error("No activity record selected");
         if (event.kind === "assessment_recorded") {
           const assessment = (
-            await http.get<SavedAssessment>(
-              `/api/cases/${encodeURIComponent(event.caseId)}/assessments/${encodeURIComponent(event.recordId)}`,
+            await axiosInstance.get<SavedAssessment>(
+              generatePath(API_ROUTES.GET_ACTIVITY_RECORD, {
+                caseId: encodeURIComponent(event.caseId),
+                recordId: encodeURIComponent(event.recordId),
+              }),
             )
           ).data;
           if (
@@ -89,13 +104,20 @@ export const workbenchService = () => {
             assessment.id !== event.recordId
           )
             throw new Error("Assessment does not match this event");
-          return { kind: "assessment" as const, assessment };
+          const result = deserialize(SavedAssessment, assessment);
+          return { kind: "assessment" as const, assessment: result };
         }
         if (typeof event.detail.eventSequence !== "string")
           throw new Error("No recorded investigation snapshot");
         const record = (
-          await http.get<{ run: InvestigationRun; recordedAt: string }>(
-            `/api/cases/${encodeURIComponent(event.caseId)}/investigation-events/${encodeURIComponent(event.detail.eventSequence)}`,
+          await axiosInstance.get<{
+            run: InvestigationRun;
+            recordedAt: string;
+          }>(
+            generatePath(API_ROUTES.CASES_INVESTIGATION_EVENTS, {
+              caseId: encodeURIComponent(event.caseId),
+              eventSequence: encodeURIComponent(event.detail.eventSequence),
+            }),
           )
         ).data;
         if (
@@ -104,7 +126,8 @@ export const workbenchService = () => {
           record.run.id !== event.recordId
         )
           throw new Error("Investigation snapshot does not match this event");
-        return { kind: "investigation" as const, ...record };
+        const run = deserialize(InvestigationRun, record.run);
+        return { kind: "investigation" as const, ...record, run };
       },
       enabled: Boolean(
         event &&

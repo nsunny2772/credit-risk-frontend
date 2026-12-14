@@ -55,7 +55,7 @@ Integration settings belong in backend/.env: Cohere API key plus explicit embedd
 
 ## Local API workspace
 
-With backend `LOCAL_WORKSPACE_ENABLED=true`, leave `VITE_WORKSPACE_ID` empty. The service resolves the server-managed workspace from `/api/underwriting/workspace` and shares it across all API paths. Failed resolution is retried on the next request; it never falls back to sample records. Set `VITE_WORKBENCH_PREVIEW=true` explicitly for the read-only UI preview. The normal default now uses real APIs.
+With backend `LOCAL_WORKSPACE_ENABLED=true`, leave `VITE_WORKSPACE_ID` empty. The service resolves the server-managed workspace from `/api/workbench/workspace` and shares it across all API paths. Failed resolution is retried on the next request; it never falls back to sample records. Set `VITE_WORKBENCH_PREVIEW=true` explicitly for the read-only UI preview. The normal default now uses real APIs.
 
 The desktop UI makes no login/token requests. Existing JWT requirements outside backend local mode remain; missing access returns an error. API and provider integration have not been exercised; only static checks run.
 
@@ -153,3 +153,5 @@ Requires the backend consolidated-governance feature and its four forward migrat
 Services expose named factories. Read methods return TanStack Query options, so screens import a factory, destructure its methods and call `useQuery(getApplications({ after }))`. Query keys live in `src/constants/queryKeys.ts` and include record IDs, filters and pagination. Shared polling and signed-source cache settings stay in the service. Writes, uploads and policy questions remain explicit mutations; cache-aware legacy mutation options accept a QueryClient. Signed downloads use `fetchQuery` on demand with zero stale/cache time.
 
 The shared Axios interceptor uses the existing API base URL, recognizes both nested and flat backend error messages through `ApiErrorModel`/serializr, preserves aborts, and retries only GET/HEAD requests for supported transient failures. Retries are limited to two with a five-second delay cap, including `Retry-After`; service queries disable their own retry loop. POST/PUT operations are not automatically retried. Optional bearer tokens remain in memory and are attached only to the API origin; this adds no sign-in flow. Presigned S3 requests use a separate Axios instance without API authorization headers.
+
+API routes live in `src/constants/apiRoutes.ts`. The shared Axios client combines `VITE_API_BASE_URL` (the backend origin) with `VITE_API_VERSION` (defaults to `api`, matching the current backend). Service methods use route constants and `generatePath` for identifiers. Health requests use the backend origin because `/health` is outside `/api`. Set the version at build time only when the backend serves that prefix.

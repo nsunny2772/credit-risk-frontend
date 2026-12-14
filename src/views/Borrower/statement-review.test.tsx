@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { http } from "@src/interceptor/interceptor";
+import { axiosInstance } from "@src/interceptor/interceptor";
 import type {
   ExtractedField,
   StatementExtraction,
@@ -108,7 +108,7 @@ it("uses exact integer paise, including negative fractional amounts", () => {
 
 it("requires confirmation, supports source inspection and sends reviewed fields only", async () => {
   const post = vi
-    .spyOn(http, "post")
+    .spyOn(axiosInstance, "post")
     .mockResolvedValue({ data: { id: "verified-1" } });
   const source = show();
   expect(screen.getAllByText("70% confidence").length).toBeGreaterThan(1);
@@ -143,7 +143,7 @@ it("requires confirmation, supports source inspection and sends reviewed fields 
 
 it("rejects a balance mismatch and retains verification keys after an unconfirmed failure", async () => {
   const post = vi
-    .spyOn(http, "post")
+    .spyOn(axiosInstance, "post")
     .mockRejectedValue(new Error("private diagnostic"));
   show();
   await userEvent.click(screen.getByRole("checkbox"));

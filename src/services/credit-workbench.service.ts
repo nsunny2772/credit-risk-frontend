@@ -1,40 +1,32 @@
+import { generatePath } from "react-router-dom";
 import { queryOptions } from "@tanstack/react-query";
-import axios, { type AxiosRequestConfig } from "axios";
+import axios from "axios";
+import { deserialize } from "serializr";
 
 import {
   POLICY_PROCESSING_ACTIVE,
   POLICY_REFRESH_INTERVAL_MS,
   POLICY_REFRESH_LIMIT,
 } from "@src/constants/workbench.constants";
+import type { WorkbenchRequestOptions } from "@src/types/http.types";
 import { QueryKey } from "@src/constants/queryKeys";
-import { http, storageHttp } from "@src/interceptor/interceptor";
-import type { PolicyDetails } from "@src/types/policy-governance.types";
-import type {
-  PolicyMetadataResponse,
-  MetadataReviewRequest,
-} from "@src/types/policy-metadata.types";
-import type {
-  QueueActivity,
-  QueueStateInput,
-  DependencyStatus,
-} from "@src/types/operations-ui.types";
-import { statementSourceSchema } from "@src/models/statement-source.model";
+import { axiosInstance } from "@src/interceptor/interceptor";
+
+import type { MetadataReviewRequest } from "@src/types/policy-metadata.types";
+import type { QueueStateInput } from "@src/types/operations-ui.types";
+import { statementSourceSchema } from "@src/validations/statement-source.validation";
 import type {
   BorrowerExtraction,
   StatementSourceInput,
 } from "@src/types/financial-verification.types";
 import type {
-  ExtractionPage,
   PolicyExtractionSelection,
-  MetricCalculationResult,
   MetricCalculationSelection,
   ReviewHistorySelection,
   ReportCreation,
   RuleSetCreation,
   PolicyTransition,
   RuleSetTransition,
-  PolicyVersionRecord,
-  ApplicationRecord,
   ApplicationCreate,
   ApplicationSelection,
   Selection,
@@ -42,35 +34,67 @@ import type {
   DocumentRecord,
   DocumentListInput,
   PolicyUpload,
-  AssessmentRecord,
   AssessmentSelection,
   AssessmentStart,
   AssessmentRetry,
   MetricRun,
-  ReviewBundle,
   ReviewActionInput,
-  ReviewEvent,
-  ReportRecord,
   ReportSelection,
   RequestIdentity,
-  Download,
   PolicyQuery,
-  PolicyAnswer,
   PolicyPassage,
   PolicySelection,
-  RuleSet,
 } from "@src/types/credit-workbench.types";
+import { API_ROUTES } from "@src/constants/apiRoutes";
+import {
+  DependencyStatus,
+  StatementSource,
+  WorkspaceResponse,
+  ApplicationPage,
+  ApplicationRecord,
+  ApplicationResponse,
+  DocumentPage,
+  CapabilitiesResponse,
+  DocumentUploadResponse,
+  DeletedResponse,
+  PolicyMetadataResponse,
+  QueuedResponse,
+  MetadataReviewResponse,
+  Download,
+  ExtractionPage,
+  EmbeddingRunsResponse,
+  MetricRunsResponse,
+  AcceptedResponse,
+  BorrowerExtractionPage,
+  MetricCalculationResult,
+  AssessmentRecord,
+  QueueActivity,
+  AssessmentsResponse,
+  AssessmentStartResponse,
+  ReviewBundle,
+  ReviewEventPage,
+  ReviewEvent,
+  ReportPage,
+  ReportRecord,
+  PolicyRetrievalResponse,
+  PolicyAnswer,
+  RuleSetPage,
+  RuleSet,
+  PolicyDetails,
+  PolicyVersionRecord,
+} from "@src/models/credit-workbench.model";
 
 const workspaceId = (import.meta.env.VITE_WORKSPACE_ID ?? "").trim();
 export const workbenchPreview =
   import.meta.env.VITE_WORKBENCH_PREVIEW === "true";
 let workspace: Promise<string> | undefined;
-const root = async () => {
+const getWorkspaceId = async () => {
   if (workbenchPreview) throw new Error("Preview mode does not save changes");
   let id = workspaceId;
   if (!id) {
     workspace ??= request<{ workspaceId: string; authentication: string }>({
-      url: "/workspace",
+      model: WorkspaceResponse,
+      url: API_ROUTES.GET_WORKSPACE,
     })
       .then((result) => {
         if (
@@ -92,24 +116,18 @@ const root = async () => {
     !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)
   )
     throw new Error("The workspace identifier is invalid");
-  return `/organizations/${encodeURIComponent(id)}`;
+  return id;
 };
-const request = async <T>(options: AxiosRequestConfig) => {
-  const response = await http.request<T>({
-    ...options,
+const request = async <T>(options: WorkbenchRequestOptions<T>) => {
+  const { model, ...config } = options;
+  const response = await axiosInstance.request<T>({
+    ...config,
     timeout: 20000,
-    url: `/api/underwriting${options.url}`,
   });
-  return response.data;
+  const result = model ? deserialize(model, response.data) : response.data;
+  return result;
 };
-const appPath = async ({ applicationId }: ApplicationSelection) => {
-  const response = `${await root()}/applications/${encodeURIComponent(applicationId)}`;
-  return response;
-};
-const assessmentPath = async (input: AssessmentSelection) => {
-  const response = `${await appPath(input)}/assessments/${encodeURIComponent(input.assessmentId)}`;
-  return response;
-};
+
 const keyHeaders = ({ requestKey }: RequestIdentity) => ({
   "Idempotency-Key": requestKey,
 });
@@ -126,8 +144,11 @@ export const creditWorkbenchService = () => {
           applications: ApplicationRecord[];
           nextCursor: string | null;
         }>({
+          model: ApplicationPage,
           signal,
-          url: `${await root()}/applications`,
+          url: generatePath(API_ROUTES.GET_APPLICATIONS, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+          }),
           params: { after },
         });
         return result;
@@ -138,8 +159,11 @@ export const creditWorkbenchService = () => {
     requestKey,
   }: ApplicationCreate) => {
     const result = await request<ApplicationRecord>({
+      model: ApplicationRecord,
       method: "POST",
-      url: `${await root()}/applications`,
+      url: generatePath(API_ROUTES.GET_APPLICATIONS, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+      }),
       data: input,
       headers: keyHeaders({ requestKey }),
     });
@@ -162,8 +186,12 @@ export const creditWorkbenchService = () => {
           );
 
         const result = await request<{ application: ApplicationRecord }>({
+          model: ApplicationResponse,
           signal,
-          url: await appPath({ applicationId }),
+          url: generatePath(API_ROUTES.GET_APPLICATION, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            applicationId: encodeURIComponent(applicationId),
+          }),
         });
         return result.application;
       },
@@ -193,8 +221,11 @@ export const creditWorkbenchService = () => {
           attachments: DocumentRecord[];
           nextCursor: string | null;
         }>({
+          model: DocumentPage,
           signal,
-          url: `${await root()}/documents`,
+          url: generatePath(API_ROUTES.GET_DOCUMENTS, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+          }),
           params: input,
         });
         return result;
@@ -225,8 +256,11 @@ export const creditWorkbenchService = () => {
           maxBytes: number;
           borrowerFormats: string[];
         }>({
+          model: CapabilitiesResponse,
           signal,
-          url: `${await root()}/documents/capabilities`,
+          url: generatePath(API_ROUTES.GET_CAPABILITIES, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+          }),
         });
         return result;
       },
@@ -254,8 +288,11 @@ export const creditWorkbenchService = () => {
         upload: { url: string; headers: Record<string, string> } | null;
       }
     >({
+      model: DocumentUploadResponse,
       method: "POST",
-      url: `${await root()}/documents`,
+      url: generatePath(API_ROUTES.GET_DOCUMENTS, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+      }),
       headers: keyHeaders({ requestKey }),
       data: {
         type: "policy",
@@ -268,7 +305,7 @@ export const creditWorkbenchService = () => {
     });
     let completed = document;
     if (document.upload) {
-      await storageHttp.put(document.upload.url, file, {
+      await axios.put(document.upload.url, file, {
         headers: document.upload.headers,
         timeout: 120000,
         onUploadProgress: (event) => {
@@ -277,8 +314,12 @@ export const creditWorkbenchService = () => {
         },
       });
       completed = await request<typeof document>({
+        model: DocumentUploadResponse,
         method: "POST",
-        url: `${await root()}/documents/${document.id}/complete`,
+        url: generatePath(API_ROUTES.UPLOAD_POLICY, {
+          organizationId: encodeURIComponent(await getWorkspaceId()),
+          documentId: encodeURIComponent(document.id),
+        }),
       });
     }
     onProgress?.(100);
@@ -286,8 +327,12 @@ export const creditWorkbenchService = () => {
   };
   const removePolicy = async ({ id }: Selection) => {
     const result = await request<{ deleted: boolean }>({
+      model: DeletedResponse,
       method: "DELETE",
-      url: `${await root()}/documents/${encodeURIComponent(id)}`,
+      url: generatePath(API_ROUTES.REMOVE_POLICY, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        id: encodeURIComponent(id),
+      }),
     });
     return result;
   };
@@ -304,8 +349,12 @@ export const creditWorkbenchService = () => {
           );
 
         const result = await request<PolicyMetadataResponse>({
+          model: PolicyMetadataResponse,
           signal,
-          url: `${await root()}/documents/${encodeURIComponent(id)}/metadata`,
+          url: generatePath(API_ROUTES.GET_POLICY_METADATA, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            id: encodeURIComponent(id),
+          }),
         });
         return result;
       },
@@ -322,7 +371,10 @@ export const creditWorkbenchService = () => {
   }: Selection & { chunkRunId: string }) => {
     const result = await request({
       method: "POST",
-      url: `${await root()}/documents/${encodeURIComponent(id)}/embeddings`,
+      url: generatePath(API_ROUTES.RETRY_POLICY_INDEXING, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        id: encodeURIComponent(id),
+      }),
       data: { chunkRunId },
     });
     return result;
@@ -330,15 +382,22 @@ export const creditWorkbenchService = () => {
   const retryPolicyProcessing = async ({ id }: Selection) => {
     const result = await request({
       method: "POST",
-      url: `${await root()}/documents/${encodeURIComponent(id)}/complete`,
+      url: generatePath(API_ROUTES.RETRY_POLICY_PROCESSING, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        id: encodeURIComponent(id),
+      }),
       data: {},
     });
     return result;
   };
   const retryPolicyMetadata = async ({ id }: Selection) => {
     const result = await request<{ queued: boolean }>({
+      model: QueuedResponse,
       method: "POST",
-      url: `${await root()}/documents/${encodeURIComponent(id)}/metadata/retry`,
+      url: generatePath(API_ROUTES.RETRY_POLICY_METADATA, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        id: encodeURIComponent(id),
+      }),
       data: {},
     });
     return result;
@@ -350,8 +409,12 @@ export const creditWorkbenchService = () => {
     const result = await request<{
       metadata: PolicyMetadataResponse["metadata"];
     }>({
+      model: MetadataReviewResponse,
       method: "POST",
-      url: `${await root()}/documents/${encodeURIComponent(id)}/metadata/review`,
+      url: generatePath(API_ROUTES.REVIEW_POLICY_METADATA, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        id: encodeURIComponent(id),
+      }),
       data: input,
     });
     return result;
@@ -367,8 +430,12 @@ export const creditWorkbenchService = () => {
         const { id } = params;
         if (!id) throw new Error("Select the document to download");
         const result = await request<Download>({
+          model: Download,
           signal,
-          url: `${await root()}/documents/${encodeURIComponent(id)}/download`,
+          url: generatePath(API_ROUTES.GET_DOCUMENT_DOWNLOAD, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            id: encodeURIComponent(id),
+          }),
         });
         return result;
       },
@@ -386,8 +453,12 @@ export const creditWorkbenchService = () => {
           );
 
         const result = await request<Download>({
+          model: Download,
           signal,
-          url: `${await root()}/documents/${encodeURIComponent(id)}/download`,
+          url: generatePath(API_ROUTES.GET_DOCUMENT_DOWNLOAD, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            id: encodeURIComponent(id),
+          }),
           params: { view: "inline" },
         });
         return result;
@@ -413,8 +484,12 @@ export const creditWorkbenchService = () => {
           );
 
         const result = await request<ExtractionPage>({
+          model: ExtractionPage,
           signal,
-          url: `${await root()}/documents/${encodeURIComponent(id)}/extraction`,
+          url: generatePath(API_ROUTES.GET_EXTRACTION, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            id: encodeURIComponent(id),
+          }),
           params: { page },
         });
         return result;
@@ -440,8 +515,12 @@ export const creditWorkbenchService = () => {
             errorCode: string | null;
           }[];
         }>({
+          model: EmbeddingRunsResponse,
           signal,
-          url: `${await root()}/documents/${encodeURIComponent(id)}/embeddings`,
+          url: generatePath(API_ROUTES.RETRY_POLICY_INDEXING, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            id: encodeURIComponent(id),
+          }),
         });
         return result;
       },
@@ -469,16 +548,24 @@ export const creditWorkbenchService = () => {
         const input = { ...params, applicationId };
 
         const result = await request<{ runs: MetricRun[] }>({
+          model: MetricRunsResponse,
           signal,
-          url: `${await appPath(input)}/metrics`,
+          url: generatePath(API_ROUTES.GET_METRICS, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            applicationId: encodeURIComponent(input.applicationId),
+          }),
         });
         return result.runs;
       },
     });
   const startBorrowerExtraction = async ({ id }: Selection) => {
     const result = await request<{ accepted: boolean; runId: string }>({
+      model: AcceptedResponse,
       method: "POST",
-      url: `${await root()}/documents/${encodeURIComponent(id)}/borrower-extraction`,
+      url: generatePath(API_ROUTES.START_BORROWER_EXTRACTION, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        id: encodeURIComponent(id),
+      }),
       data: {},
     });
     return result;
@@ -496,8 +583,12 @@ export const creditWorkbenchService = () => {
           );
 
         const result = await request<{ extractions: BorrowerExtraction[] }>({
+          model: BorrowerExtractionPage,
           signal,
-          url: `${await root()}/documents/${encodeURIComponent(id)}/borrower-extraction`,
+          url: generatePath(API_ROUTES.START_BORROWER_EXTRACTION, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            id: encodeURIComponent(id),
+          }),
         });
         return result.extractions;
       },
@@ -534,7 +625,7 @@ export const creditWorkbenchService = () => {
         const address = new URL(artifact.url);
         if (!["http:", "https:"].includes(address.protocol))
           throw new Error("Invalid source download address");
-        const response = await storageHttp.get<ArrayBuffer>(address.href, {
+        const response = await axios.get<ArrayBuffer>(address.href, {
           responseType: "arraybuffer",
           timeout: 30000,
           signal,
@@ -562,13 +653,18 @@ export const creditWorkbenchService = () => {
           source.sourceSha256 !== sourceSha256
         )
           throw new Error("The statement does not match the selected document");
-        return source;
+        const statement = deserialize(StatementSource, source);
+        return statement;
       },
     });
   const calculate = async (input: MetricCalculationSelection) => {
     const result = await request<MetricCalculationResult>({
+      model: MetricCalculationResult,
       method: "POST",
-      url: `${await appPath(input)}/metrics`,
+      url: generatePath(API_ROUTES.GET_METRICS, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        applicationId: encodeURIComponent(input.applicationId),
+      }),
       data: input.calculation,
     });
     return result;
@@ -595,8 +691,13 @@ export const creditWorkbenchService = () => {
         const input = { ...params, applicationId, assessmentId };
 
         const result = await request<AssessmentRecord>({
+          model: AssessmentRecord,
           signal,
-          url: await assessmentPath(input),
+          url: generatePath(API_ROUTES.GET_ASSESSMENT_DETAIL, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            applicationId: encodeURIComponent(input.applicationId),
+            assessmentId: encodeURIComponent(input.assessmentId),
+          }),
         });
         return result;
       },
@@ -614,8 +715,11 @@ export const creditWorkbenchService = () => {
           );
 
         const result = await request<QueueActivity>({
+          model: QueueActivity,
           signal,
-          url: `${await root()}/operations/jobs`,
+          url: generatePath(API_ROUTES.GET_QUEUE_ACTIVITY, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+          }),
           params: { state },
         });
         return result;
@@ -627,15 +731,17 @@ export const creditWorkbenchService = () => {
       queryKey: [QueryKey.WORKBENCH, QueryKey.DEPENDENCIES],
       enabled: !workbenchPreview,
       queryFn: async ({ signal }) => {
-        const response = await http.get<DependencyStatus>(
-          "/health/dependencies",
+        const response = await axiosInstance.get<DependencyStatus>(
+          API_ROUTES.GET_DEPENDENCY_STATUS,
           {
+            baseURL: API_ROUTES.ORIGIN_URL,
             timeout: 15000,
             signal,
             validateStatus: (status) => status === 200 || status === 503,
           },
         );
-        return response.data;
+        const dependencies = deserialize(DependencyStatus, response.data);
+        return dependencies;
       },
     });
   const getAssessments = (params: Partial<ApplicationSelection> = {}) =>
@@ -656,8 +762,12 @@ export const creditWorkbenchService = () => {
         const input = { ...params, applicationId };
 
         const result = await request<{ assessments: AssessmentRecord[] }>({
+          model: AssessmentsResponse,
           signal,
-          url: `${await appPath(input)}/assessments`,
+          url: generatePath(API_ROUTES.GET_ASSESSMENTS, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            applicationId: encodeURIComponent(input.applicationId),
+          }),
         });
         return result.assessments;
       },
@@ -670,8 +780,12 @@ export const creditWorkbenchService = () => {
     });
   const startAssessment = async (input: AssessmentStart) => {
     const result = await request<{ assessmentId: string }>({
+      model: AssessmentStartResponse,
       method: "POST",
-      url: `${await appPath(input)}/assessments`,
+      url: generatePath(API_ROUTES.GET_ASSESSMENTS, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        applicationId: encodeURIComponent(input.applicationId),
+      }),
       data: {
         policyVersionId: input.policyVersionId,
         assessmentDate: input.assessmentDate,
@@ -682,8 +796,13 @@ export const creditWorkbenchService = () => {
   };
   const retryAgent = async (input: AssessmentRetry) => {
     const result = await request<{ assessmentId: string }>({
+      model: AssessmentStartResponse,
       method: "POST",
-      url: `${await assessmentPath(input)}/retry`,
+      url: generatePath(API_ROUTES.RETRY_AGENT, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        applicationId: encodeURIComponent(input.applicationId),
+        assessmentId: encodeURIComponent(input.assessmentId),
+      }),
       data: { agent: input.agent },
       headers: keyHeaders(input),
     });
@@ -711,8 +830,13 @@ export const creditWorkbenchService = () => {
         const input = { ...params, applicationId, assessmentId };
 
         const result = await request<ReviewBundle>({
+          model: ReviewBundle,
           signal,
-          url: `${await assessmentPath(input)}/review`,
+          url: generatePath(API_ROUTES.GET_REVIEW, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            applicationId: encodeURIComponent(input.applicationId),
+            assessmentId: encodeURIComponent(input.assessmentId),
+          }),
         });
         return result;
       },
@@ -743,8 +867,13 @@ export const creditWorkbenchService = () => {
           events: ReviewEvent[];
           nextCursor: number | null;
         }>({
+          model: ReviewEventPage,
           signal,
-          url: `${await assessmentPath(input)}/review/events`,
+          url: generatePath(API_ROUTES.GET_REVIEW_EVENTS, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            applicationId: encodeURIComponent(input.applicationId),
+            assessmentId: encodeURIComponent(input.assessmentId),
+          }),
           params: { beforeRevision: input.beforeRevision },
         });
         return result;
@@ -752,8 +881,13 @@ export const creditWorkbenchService = () => {
     });
   const reviewAction = async (input: ReviewActionInput) => {
     const result = await request<ReviewEvent>({
+      model: ReviewEvent,
       method: "POST",
-      url: `${await assessmentPath(input)}/review/actions`,
+      url: generatePath(API_ROUTES.REVIEW_ACTION, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        applicationId: encodeURIComponent(input.applicationId),
+        assessmentId: encodeURIComponent(input.assessmentId),
+      }),
       headers: keyHeaders(input),
       data: {
         action: input.action,
@@ -786,16 +920,26 @@ export const creditWorkbenchService = () => {
         const input = { ...params, applicationId, assessmentId };
 
         const result = await request<{ reports: ReportRecord[] }>({
+          model: ReportPage,
           signal,
-          url: `${await assessmentPath(input)}/reports`,
+          url: generatePath(API_ROUTES.GET_REPORTS, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            applicationId: encodeURIComponent(input.applicationId),
+            assessmentId: encodeURIComponent(input.assessmentId),
+          }),
         });
         return result.reports;
       },
     });
   const createReport = async (input: ReportCreation) => {
     const result = await request<ReportRecord>({
+      model: ReportRecord,
       method: "POST",
-      url: `${await assessmentPath(input)}/reports`,
+      url: generatePath(API_ROUTES.GET_REPORTS, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        applicationId: encodeURIComponent(input.applicationId),
+        assessmentId: encodeURIComponent(input.assessmentId),
+      }),
       data: {},
       headers: keyHeaders(input),
     });
@@ -824,24 +968,36 @@ export const creditWorkbenchService = () => {
           throw new Error("Select the document to download");
         const input = { ...params, applicationId, assessmentId, reportId };
         const result = await request<Download>({
+          model: Download,
           signal,
-          url: `${await assessmentPath(input)}/reports/${encodeURIComponent(input.reportId)}/download`,
+          url: generatePath(API_ROUTES.GET_REPORT_DOWNLOAD, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            applicationId: encodeURIComponent(input.applicationId),
+            assessmentId: encodeURIComponent(input.assessmentId),
+            reportId: encodeURIComponent(input.reportId),
+          }),
         });
         return result;
       },
     });
   const retrieve = async (input: PolicyQuery) => {
     const result = await request<{ passages: PolicyPassage[] }>({
+      model: PolicyRetrievalResponse,
       method: "POST",
-      url: `${await root()}/policies/retrieve`,
+      url: generatePath(API_ROUTES.RETRIEVE, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+      }),
       data: { ...input, topK: 5 },
     });
     return result;
   };
   const answer = async (input: PolicyQuery) => {
     const result = await request<PolicyAnswer>({
+      model: PolicyAnswer,
       method: "POST",
-      url: `${await root()}/policies/answer`,
+      url: generatePath(API_ROUTES.ANSWER, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+      }),
       data: input,
     });
     return result;
@@ -863,16 +1019,24 @@ export const creditWorkbenchService = () => {
           );
 
         const result = await request<{ ruleSets: RuleSet[] }>({
+          model: RuleSetPage,
           signal,
-          url: `${await root()}/policy-versions/${encodeURIComponent(policyVersionId)}/rule-sets`,
+          url: generatePath(API_ROUTES.GET_RULE_SETS, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            policyVersionId: encodeURIComponent(policyVersionId),
+          }),
         });
         return result.ruleSets;
       },
     });
   const createRuleSet = async (input: RuleSetCreation) => {
     const result = await request<RuleSet>({
+      model: RuleSet,
       method: "POST",
-      url: `${await root()}/policy-versions/${encodeURIComponent(input.policyVersionId)}/rule-sets`,
+      url: generatePath(API_ROUTES.GET_RULE_SETS, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        policyVersionId: encodeURIComponent(input.policyVersionId),
+      }),
       headers: keyHeaders(input),
       data: input.definition,
     });
@@ -895,8 +1059,12 @@ export const creditWorkbenchService = () => {
           );
 
         const result = await request<PolicyDetails>({
+          model: PolicyDetails,
           signal,
-          url: `${await root()}/policy-versions/${encodeURIComponent(policyVersionId)}`,
+          url: generatePath(API_ROUTES.GET_POLICY_DETAILS, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            policyVersionId: encodeURIComponent(policyVersionId),
+          }),
         });
         return result;
       },
@@ -910,8 +1078,12 @@ export const creditWorkbenchService = () => {
   const transitionPolicy = async (input: PolicyTransition) => {
     const { policyVersionId, requestKey, ...data } = input;
     const result = await request<PolicyVersionRecord>({
+      model: PolicyVersionRecord,
       method: "POST",
-      url: `${await root()}/policy-versions/${encodeURIComponent(policyVersionId)}/transition`,
+      url: generatePath(API_ROUTES.TRANSITION_POLICY, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        policyVersionId: encodeURIComponent(policyVersionId),
+      }),
       headers: requestKey ? { "Idempotency-Key": requestKey } : undefined,
       data,
     });
@@ -919,8 +1091,13 @@ export const creditWorkbenchService = () => {
   };
   const transitionRuleSet = async (input: RuleSetTransition) => {
     const result = await request<RuleSet>({
+      model: RuleSet,
       method: "POST",
-      url: `${await root()}/policy-versions/${encodeURIComponent(input.policyVersionId)}/rule-sets/${encodeURIComponent(input.ruleSetId)}/transition`,
+      url: generatePath(API_ROUTES.TRANSITION_RULE_SET, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        policyVersionId: encodeURIComponent(input.policyVersionId),
+        ruleSetId: encodeURIComponent(input.ruleSetId),
+      }),
       data: { action: input.action, reason: input.reason },
     });
     return result;
@@ -928,7 +1105,11 @@ export const creditWorkbenchService = () => {
   const evaluateRules = async (input: AssessmentSelection) => {
     const result = await request({
       method: "POST",
-      url: `${await assessmentPath(input)}/rule-evaluations`,
+      url: generatePath(API_ROUTES.EVALUATE_RULES, {
+        organizationId: encodeURIComponent(await getWorkspaceId()),
+        applicationId: encodeURIComponent(input.applicationId),
+        assessmentId: encodeURIComponent(input.assessmentId),
+      }),
       data: {},
     });
     return result;

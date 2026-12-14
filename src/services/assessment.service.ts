@@ -1,35 +1,45 @@
+import { deserialize } from "serializr";
+import { generatePath } from "react-router-dom";
 import { queryOptions, mutationOptions } from "@tanstack/react-query";
 
-import { http } from "@src/interceptor/interceptor";
-import type { SavedAssessment } from "@src/models/assessment.model";
+import { queryClient } from "@src/config/queryClient";
+import { axiosInstance } from "@src/interceptor/interceptor";
+
 import { QueryKey } from "@src/constants/queryKeys";
 import type {
   CaseQueryParams,
-  MutationServiceParams,
   CreateAssessmentInput,
 } from "@src/types/legacy-services.types";
+import { API_ROUTES } from "@src/constants/apiRoutes";
+import { SavedAssessment } from "@src/models/assessment.model";
 
 export const assessmentService = () => {
   const fetchAssessments = async (caseId: string) => {
     const response = (
-      await http.get<{ assessments: SavedAssessment[] }>(
-        `/api/cases/${encodeURIComponent(caseId)}/assessments`,
+      await axiosInstance.get<{ assessments: SavedAssessment[] }>(
+        generatePath(API_ROUTES.CASES_ASSESSMENTS, {
+          caseId: encodeURIComponent(caseId),
+        }),
       )
     ).data.assessments;
-    return response;
+    const result = deserialize(SavedAssessment, response);
+    return result;
   };
   const createAssessment = async ({
     caseId,
     requestKey,
   }: CreateAssessmentInput) => {
     const response = (
-      await http.post<SavedAssessment>(
-        `/api/cases/${encodeURIComponent(caseId)}/assessments`,
+      await axiosInstance.post<SavedAssessment>(
+        generatePath(API_ROUTES.CASES_ASSESSMENTS, {
+          caseId: encodeURIComponent(caseId),
+        }),
         {},
         { headers: { "Idempotency-Key": requestKey } },
       )
     ).data;
-    return response;
+    const result = deserialize(SavedAssessment, response);
+    return result;
   };
   const getAssessments = (params: CaseQueryParams = {}) => {
     const { caseId } = params;
@@ -47,7 +57,7 @@ export const assessmentService = () => {
       enabled: Boolean(caseId),
     });
   };
-  const runAssessmentOptions = ({ queryClient }: MutationServiceParams) =>
+  const runAssessmentOptions = () =>
     mutationOptions({
       mutationFn: createAssessment,
       retry: false,

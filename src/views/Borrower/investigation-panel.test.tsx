@@ -3,7 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { http } from "@src/interceptor/interceptor";
+import { axiosInstance } from "@src/interceptor/interceptor";
 import type { BorrowerWorkspace } from "@src/models/borrower.model";
 import type {
   AgentAttempt,
@@ -65,10 +65,10 @@ const show = () => {
 afterEach(() => vi.restoreAllMocks());
 
 it("keeps Run investigation disabled when model/demo access is unavailable", async () => {
-  vi.spyOn(http, "get").mockResolvedValue({
+  vi.spyOn(axiosInstance, "get").mockResolvedValue({
     data: { enabled: false, configured: false, syntheticOnly: true },
   });
-  const post = vi.spyOn(http, "post");
+  const post = vi.spyOn(axiosInstance, "post");
   show();
   expect(
     await screen.findByRole("button", { name: "Run investigation" }),
@@ -81,19 +81,24 @@ it("keeps Run investigation disabled when model/demo access is unavailable", asy
 
 it("starts both cards, shows partial results and retries only the failed agent", async () => {
   let current: InvestigationRun | null = null;
-  vi.spyOn(http, "get").mockImplementation(async (url) => {
+  vi.spyOn(axiosInstance, "get").mockImplementation(async (url) => {
     if (url === "/api/investigations/capabilities")
       return { data: { enabled: true, configured: true, syntheticOnly: true } };
     if (url === "/api/cases/C-2084/investigations")
       return { data: { run: current } };
     return { data: structuredClone(current) };
   });
-  const post = vi.spyOn(http, "post").mockImplementation(async (url) => {
-    if (url.endsWith("/retry")) {
-      current!.agents.cash_flow = { ...attempt("cash_flow"), id: "cash-retry" };
-    } else current = run();
-    return { data: structuredClone(current) };
-  });
+  const post = vi
+    .spyOn(axiosInstance, "post")
+    .mockImplementation(async (url) => {
+      if (url.endsWith("/retry")) {
+        current!.agents.cash_flow = {
+          ...attempt("cash_flow"),
+          id: "cash-retry",
+        };
+      } else current = run();
+      return { data: structuredClone(current) };
+    });
   const client = show();
   await userEvent.click(
     await screen.findByRole("button", { name: "Run investigation" }),
@@ -142,14 +147,14 @@ it("starts both cards, shows partial results and retries only the failed agent",
 });
 
 it("reuses the start idempotency key after an unconfirmed network response", async () => {
-  vi.spyOn(http, "get").mockImplementation(async (url) => ({
+  vi.spyOn(axiosInstance, "get").mockImplementation(async (url) => ({
     data:
       url === "/api/investigations/capabilities"
         ? { enabled: true, configured: true, syntheticOnly: true }
         : { run: null },
   }));
   const post = vi
-    .spyOn(http, "post")
+    .spyOn(axiosInstance, "post")
     .mockRejectedValue(new Error("connection lost"));
   show();
   await userEvent.click(
@@ -180,7 +185,7 @@ it("retains saved findings when progress refresh fails", async () => {
       openQuestions: [],
     },
   ];
-  vi.spyOn(http, "get").mockImplementation(async (url) => {
+  vi.spyOn(axiosInstance, "get").mockImplementation(async (url) => {
     if (url === "/api/investigations/capabilities")
       return { data: { enabled: true, configured: true, syntheticOnly: true } };
     if (url === "/api/cases/C-2084/investigations")

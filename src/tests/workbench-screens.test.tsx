@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { http } from "@src/interceptor/interceptor";
+import { axiosInstance } from "@src/interceptor/interceptor";
 import type { InvestigationRun } from "@src/models/investigation.model";
 import { savedAssessment } from "@src/tests/assessment.fixture";
 import { ActivityLog } from "@src/views/Audit/ActivityLog";
@@ -32,7 +32,7 @@ const show = (element: React.ReactNode) =>
 afterEach(() => vi.restoreAllMocks());
 
 it("shows server-owned portfolio flags and the latest saved criterion result", async () => {
-  vi.spyOn(http, "get").mockResolvedValue({
+  vi.spyOn(axiosInstance, "get").mockResolvedValue({
     data: {
       borrowers: [
         {
@@ -60,7 +60,7 @@ it("shows server-owned portfolio flags and the latest saved criterion result", a
 });
 
 it("keeps fulfilled requests in history while the transfer still needs separate review", async () => {
-  vi.spyOn(http, "get").mockResolvedValue({
+  vi.spyOn(axiosInstance, "get").mockResolvedValue({
     data: {
       cases: [
         {
@@ -107,7 +107,7 @@ it("keeps fulfilled requests in history while the transfer still needs separate 
 
 it("distinguishes configured checks from reference-only policy sources", async () => {
   const policy = savedAssessment.inputs.policy;
-  vi.spyOn(http, "get").mockImplementation(async (path) =>
+  vi.spyOn(axiosInstance, "get").mockImplementation(async (path) =>
     path === "/api/policies/configuration"
       ? {
           data: {
@@ -207,7 +207,7 @@ it("opens the exact recorded agent snapshot instead of requesting the current in
       },
     },
   };
-  const get = vi.spyOn(http, "get").mockImplementation(async (path) =>
+  const get = vi.spyOn(axiosInstance, "get").mockImplementation(async (path) =>
     path.endsWith("/investigation-events/7")
       ? { data: { run, recordedAt: "2026-12-04T00:00:01Z" } }
       : {

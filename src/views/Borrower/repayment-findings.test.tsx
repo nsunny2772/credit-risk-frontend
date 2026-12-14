@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { AgentAttempt } from "@src/models/investigation.model";
-import { http } from "@src/interceptor/interceptor";
+import { axiosInstance } from "@src/interceptor/interceptor";
 import { savedAssessment } from "@src/tests/assessment.fixture";
 import { RepaymentFindings } from "./RepaymentFindings";
 
@@ -123,7 +123,9 @@ it("requires exact policy version and content hash before displaying a passage",
       contentSha256: "different-hash",
     },
   ];
-  vi.spyOn(http, "get").mockResolvedValue({ data: { policies: [policy] } });
+  vi.spyOn(axiosInstance, "get").mockResolvedValue({
+    data: { policies: [policy] },
+  });
   renderCard(props);
   await userEvent.click(
     screen.getByRole("button", { name: /View source clause/ }),
