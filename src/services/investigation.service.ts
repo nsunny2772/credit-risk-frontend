@@ -1,7 +1,10 @@
+import { deserialize } from "serializr";
+import { generatePath } from "react-router-dom";
 import { queryOptions, mutationOptions } from "@tanstack/react-query";
 
-import { http } from "@src/interceptor/interceptor";
-import type { InvestigationRun } from "@src/models/investigation.model";
+import { queryClient } from "@src/config/queryClient";
+import { axiosInstance } from "@src/interceptor/interceptor";
+import { InvestigationRun } from "@src/models/investigation.model";
 import { investigationRunSchema } from "@src/shared/utils/investigation";
 import { QueryKey } from "@src/constants/queryKeys";
 import type {
@@ -11,16 +14,14 @@ import type {
   RequiredInvestigationInput,
   CheckedInvestigationInput,
   InvestigationQueryParams,
-  MutationServiceParams,
 } from "@src/types/legacy-services.types";
+import { API_ROUTES } from "@src/constants/apiRoutes";
 
 export const investigationIsRunning = (run: InvestigationRun) =>
   Object.values(run.agents).some(
     (agent) => agent.status === "queued" || agent.status === "running",
   );
 export const investigationService = () => {
-  const path = (caseId: string) =>
-    `/api/cases/${encodeURIComponent(caseId)}/investigations`;
   const key = (caseId?: string, runId?: string) => [
     QueryKey.INVESTIGATION,
     caseId,
@@ -28,11 +29,11 @@ export const investigationService = () => {
   ];
   const fetchInvestigationCapabilities = async () => {
     const capabilities = (
-      await http.get<{
+      await axiosInstance.get<{
         enabled: boolean;
         configured: boolean;
         syntheticOnly: boolean;
-      }>("/api/investigations/capabilities")
+      }>(API_ROUTES.GET_INVESTIGATION_CAPABILITIES)
     ).data;
     if (
       !capabilities ||
@@ -44,8 +45,10 @@ export const investigationService = () => {
     return capabilities;
   };
   const fetchLatestInvestigation = async (caseId: string) => {
-    const { data } = await http.get<{ run: InvestigationRun | null }>(
-      path(caseId),
+    const { data } = await axiosInstance.get<{ run: InvestigationRun | null }>(
+      generatePath(API_ROUTES.GET_LATEST_INVESTIGATION, {
+        caseId: encodeURIComponent(caseId),
+      }),
     );
     if (!data || !("run" in data))
       throw new Error("Invalid investigation response");
@@ -84,14 +87,17 @@ export const investigationService = () => {
       throw new Error(
         "Investigation response does not match this case and run",
       );
-    return run;
+    const result = deserialize(InvestigationRun, run);
+    return result;
   };
   const startInvestigation = async ({
     caseId,
     requestKey,
   }: StartInvestigation) => {
-    const { data } = await http.post<InvestigationRun>(
-      path(caseId),
+    const { data } = await axiosInstance.post<InvestigationRun>(
+      generatePath(API_ROUTES.GET_LATEST_INVESTIGATION, {
+        caseId: encodeURIComponent(caseId),
+      }),
       {},
       {
         headers: { "Idempotency-Key": requestKey },
@@ -104,8 +110,11 @@ export const investigationService = () => {
     runId,
     signal,
   }: RequiredInvestigationInput) => {
-    const { data } = await http.get<InvestigationRun>(
-      `${path(caseId)}/${encodeURIComponent(runId)}`,
+    const { data } = await axiosInstance.get<InvestigationRun>(
+      generatePath(API_ROUTES.GET_INVESTIGATION, {
+        caseId: encodeURIComponent(caseId),
+        runId: encodeURIComponent(runId),
+      }),
       { signal },
     );
     return checkedRun({ run: data, caseId, runId });
@@ -117,8 +126,11 @@ export const investigationService = () => {
     agent,
     failedAttemptId,
   }: RetryInvestigation) => {
-    const { data } = await http.post<InvestigationRun>(
-      `${path(caseId)}/${encodeURIComponent(runId)}/retry`,
+    const { data } = await axiosInstance.post<InvestigationRun>(
+      generatePath(API_ROUTES.RETRY_INVESTIGATION, {
+        caseId: encodeURIComponent(caseId),
+        runId: encodeURIComponent(runId),
+      }),
       {
         agent,
         failedAttemptId,
@@ -151,7 +163,7 @@ export const investigationService = () => {
       retry: false,
     });
   };
-  const startInvestigationOptions = ({ queryClient }: MutationServiceParams) =>
+  const startInvestigationOptions = () =>
     mutationOptions({
       mutationFn: startInvestigation,
       retry: false,
@@ -163,7 +175,7 @@ export const investigationService = () => {
         );
       },
     });
-  const retryInvestigationOptions = ({ queryClient }: MutationServiceParams) =>
+  const retryInvestigationOptions = () =>
     mutationOptions({
       mutationFn: retryInvestigation,
       retry: false,

@@ -1,33 +1,33 @@
+import { generatePath } from "react-router-dom";
 import { queryOptions } from "@tanstack/react-query";
+import { deserialize } from "serializr";
 
-import { http } from "@src/interceptor/interceptor";
-import type {
-  Borrower,
-  BorrowerWorkspace,
-  Policy,
-} from "@src/models/borrower.model";
+import { axiosInstance } from "@src/interceptor/interceptor";
+
+import { PolicyModel } from "@src/models/policy.model";
 import { QueryKey } from "@src/constants/queryKeys";
 import type { IdQueryParams } from "@src/types/legacy-services.types";
+import { API_ROUTES } from "@src/constants/apiRoutes";
+import { Borrower, BorrowerWorkspace } from "@src/models/borrower.model";
 
 export const borrowerService = () => {
   const fetchBorrowers = async () => {
     const response = (
-      await http.get<{ borrowers: Borrower[] }>("/api/borrowers")
+      await axiosInstance.get<{ borrowers: Borrower[] }>(
+        API_ROUTES.GET_BORROWERS,
+      )
     ).data.borrowers;
-    return response;
+    const result = deserialize(Borrower, response);
+    return result;
   };
   const fetchBorrower = async (id: string) => {
     const response = (
-      await http.get<BorrowerWorkspace>(
-        `/api/borrowers/${encodeURIComponent(id)}`,
+      await axiosInstance.get<BorrowerWorkspace>(
+        generatePath(API_ROUTES.GET_BORROWER, { id: encodeURIComponent(id) }),
       )
     ).data;
-    return response;
-  };
-  const fetchPolicies = async () => {
-    const response = (await http.get<{ policies: Policy[] }>("/api/policies"))
-      .data.policies;
-    return response;
+    const result = deserialize(BorrowerWorkspace, response);
+    return result;
   };
   const getBorrowers = () => {
     return queryOptions({
@@ -60,10 +60,14 @@ export const borrowerService = () => {
       retry: false,
       queryKey: [QueryKey.POLICIES],
       queryFn: async () => {
-        const response = await fetchPolicies();
-        return response;
+        const response = await axiosInstance.get<{ policies: unknown[] }>(
+          API_ROUTES.POLICIES,
+        );
+        const policies = deserialize(PolicyModel, response.data.policies);
+        return policies;
       },
     });
   };
+
   return { getBorrowers, getBorrower, getPolicies };
 };

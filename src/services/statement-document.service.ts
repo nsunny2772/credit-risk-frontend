@@ -1,18 +1,19 @@
+import { deserialize } from "serializr";
+import { generatePath } from "react-router-dom";
 import { queryOptions, mutationOptions } from "@tanstack/react-query";
 
-import { http } from "@src/interceptor/interceptor";
+import { queryClient } from "@src/config/queryClient";
+import { axiosInstance } from "@src/interceptor/interceptor";
 import { QueryKey } from "@src/constants/queryKeys";
 import type {
-  StatementDocument,
   StatementDocumentsQueryParams,
   StatementQueryParams,
   UploadStatementInput,
-  MutationServiceParams,
 } from "@src/types/legacy-services.types";
+import { API_ROUTES } from "@src/constants/apiRoutes";
+import { StatementDocument } from "@src/models/statement-document.model";
 
 export const statementDocumentService = () => {
-  const documentPath = (caseId: string, requestId: string) =>
-    `/api/cases/${encodeURIComponent(caseId)}/evidence-requests/${encodeURIComponent(requestId)}/documents`;
   const getStatementDocuments = (
     params: StatementDocumentsQueryParams = {},
   ) => {
@@ -25,11 +26,15 @@ export const statementDocumentService = () => {
             "Select the required record before loading its information",
           );
         const response = await (
-          await http.get<{ documents: StatementDocument[] }>(
-            documentPath(caseId, requestId),
+          await axiosInstance.get<{ documents: StatementDocument[] }>(
+            generatePath(API_ROUTES.GET_STATEMENT_DOCUMENTS, {
+              caseId: encodeURIComponent(caseId),
+              requestId: encodeURIComponent(requestId),
+            }),
           )
         ).data.documents;
-        return response;
+        const result = deserialize(StatementDocument, response);
+        return result;
       },
       enabled,
       retry: false,
@@ -45,8 +50,11 @@ export const statementDocumentService = () => {
             "Select the required record before loading its information",
           );
         const response = await (
-          await http.get<Blob>(
-            `/api/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId!)}/content`,
+          await axiosInstance.get<Blob>(
+            generatePath(API_ROUTES.GET_STATEMENT_SOURCE, {
+              caseId: encodeURIComponent(caseId),
+              documentId: encodeURIComponent(documentId!),
+            }),
             { responseType: "blob", signal },
           )
         ).data;
@@ -64,8 +72,11 @@ export const statementDocumentService = () => {
     requestKey,
   }: UploadStatementInput) => {
     const response = (
-      await http.post<StatementDocument>(
-        documentPath(caseId, requestId),
+      await axiosInstance.post<StatementDocument>(
+        generatePath(API_ROUTES.GET_STATEMENT_DOCUMENTS, {
+          caseId: encodeURIComponent(caseId),
+          requestId: encodeURIComponent(requestId),
+        }),
         file,
         {
           headers: {
@@ -75,9 +86,10 @@ export const statementDocumentService = () => {
         },
       )
     ).data;
-    return response;
+    const result = deserialize(StatementDocument, response);
+    return result;
   };
-  const uploadStatementOptions = ({ queryClient }: MutationServiceParams) =>
+  const uploadStatementOptions = () =>
     mutationOptions({
       mutationFn: uploadStatement,
       retry: false,

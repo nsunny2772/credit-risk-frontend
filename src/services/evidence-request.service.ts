@@ -1,13 +1,16 @@
+import { deserialize } from "serializr";
+import { generatePath } from "react-router-dom";
 import { queryOptions, mutationOptions } from "@tanstack/react-query";
 
-import { http } from "@src/interceptor/interceptor";
+import { queryClient } from "@src/config/queryClient";
+import { axiosInstance } from "@src/interceptor/interceptor";
 import { QueryKey } from "@src/constants/queryKeys";
 import type {
-  EvidenceRequest,
   CaseQueryParams,
   RequestStatementInput,
-  MutationServiceParams,
 } from "@src/types/legacy-services.types";
+import { API_ROUTES } from "@src/constants/apiRoutes";
+import { EvidenceRequest } from "@src/models/evidence-request.model";
 
 export const evidenceRequestService = () => {
   const getEvidenceRequests = (params: CaseQueryParams = {}) => {
@@ -20,11 +23,14 @@ export const evidenceRequestService = () => {
             "Select the required record before loading its information",
           );
         const response = await (
-          await http.get<{ requests: EvidenceRequest[] }>(
-            `/api/cases/${encodeURIComponent(caseId)}/evidence-requests`,
+          await axiosInstance.get<{ requests: EvidenceRequest[] }>(
+            generatePath(API_ROUTES.GET_EVIDENCE_REQUESTS, {
+              caseId: encodeURIComponent(caseId),
+            }),
           )
         ).data.requests;
-        return response;
+        const result = deserialize(EvidenceRequest, response);
+        return result;
       },
       retry: false,
       enabled: Boolean(caseId),
@@ -36,15 +42,18 @@ export const evidenceRequestService = () => {
     requestKey,
   }: RequestStatementInput) => {
     const response = (
-      await http.post<EvidenceRequest>(
-        `/api/cases/${encodeURIComponent(caseId)}/evidence-requests`,
+      await axiosInstance.post<EvidenceRequest>(
+        generatePath(API_ROUTES.GET_EVIDENCE_REQUESTS, {
+          caseId: encodeURIComponent(caseId),
+        }),
         { statementId },
         { headers: { "Idempotency-Key": requestKey } },
       )
     ).data;
-    return response;
+    const result = deserialize(EvidenceRequest, response);
+    return result;
   };
-  const requestStatementOptions = ({ queryClient }: MutationServiceParams) =>
+  const requestStatementOptions = () =>
     mutationOptions({
       mutationFn: requestStatement,
       retry: false,

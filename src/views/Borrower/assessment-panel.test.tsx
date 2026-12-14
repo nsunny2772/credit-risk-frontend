@@ -3,17 +3,17 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { http } from "@src/interceptor/interceptor";
+import { axiosInstance } from "@src/interceptor/interceptor";
 import { savedAssessment } from "@src/tests/assessment.fixture";
 import { AssessmentPanel } from "./AssessmentPanel";
 
 afterEach(() => vi.restoreAllMocks());
 it("reuses the request key while a run has not been confirmed", async () => {
-  vi.spyOn(http, "get").mockResolvedValue({
+  vi.spyOn(axiosInstance, "get").mockResolvedValue({
     data: { assessments: [savedAssessment] },
   });
   const post = vi
-    .spyOn(http, "post")
+    .spyOn(axiosInstance, "post")
     .mockRejectedValue(new Error("The response was not confirmed"));
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },

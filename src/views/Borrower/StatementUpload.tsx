@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import {
   Alert,
@@ -29,8 +29,6 @@ export const StatementUpload = ({
   requestId: string;
   readOnly?: boolean;
 }) => {
-  const queryClient = useQueryClient();
-
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<{
     file: File;
@@ -45,7 +43,7 @@ export const StatementUpload = ({
       enabled: open,
     }),
   );
-  const upload = useMutation(uploadStatementOptions({ queryClient }));
+  const upload = useMutation(uploadStatementOptions());
   const input = useRef<HTMLInputElement>(null);
   const choose = (file: File | undefined) => {
     setSelected(null);

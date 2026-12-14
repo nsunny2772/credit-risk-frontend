@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import {
   Alert,
@@ -33,8 +33,6 @@ export const StatementReview = ({
   documentId: string;
   readOnly?: boolean;
 }) => {
-  const queryClient = useQueryClient();
-
   const source = useQuery(
     getStatementSource({ caseId: caseId, documentId: documentId }),
   );
@@ -44,7 +42,7 @@ export const StatementReview = ({
   const verifications = useQuery(
     getStatementVerifications({ caseId: caseId, documentId: documentId }),
   );
-  const mutation = useMutation(extractStatementOptions({ queryClient }));
+  const mutation = useMutation(extractStatementOptions());
   const key = useRef<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [regions, setRegions] = useState<number[]>([]);

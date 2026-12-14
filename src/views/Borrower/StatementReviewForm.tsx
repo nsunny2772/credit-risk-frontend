@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import {
   Alert,
@@ -89,11 +89,9 @@ export const StatementReviewForm = ({
   verification: StatementVerification | undefined;
   onSource: (ids: number[]) => void;
 }) => {
-  const queryClient = useQueryClient();
-
   const result = extraction.result!;
   const [form] = Form.useForm<Draft>();
-  const mutation = useMutation(verifyStatementOptions({ queryClient }));
+  const mutation = useMutation(verifyStatementOptions());
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const values = verification?.values;

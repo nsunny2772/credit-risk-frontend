@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { http } from "@src/interceptor/interceptor";
+import { axiosInstance } from "@src/interceptor/interceptor";
 import type { BorrowerWorkspace } from "@src/models/borrower.model";
 import type { EvidenceRequest } from "@src/services/evidence-request.service";
 import { StatementRequests } from "./StatementRequests";
@@ -69,10 +69,10 @@ afterEach(() => vi.restoreAllMocks());
 
 it("saves a request and reloads its persisted status without changing coverage", async () => {
   let requests: EvidenceRequest[] = [];
-  vi.spyOn(http, "get").mockImplementation(async () => ({
+  vi.spyOn(axiosInstance, "get").mockImplementation(async () => ({
     data: { requests },
   }));
-  const post = vi.spyOn(http, "post").mockImplementation(async () => {
+  const post = vi.spyOn(axiosInstance, "post").mockImplementation(async () => {
     requests = [saved];
     return { data: saved };
   });
@@ -98,9 +98,9 @@ it("saves a request and reloads its persisted status without changing coverage",
 });
 
 it("retains the request key after failure so retry cannot duplicate the request", async () => {
-  vi.spyOn(http, "get").mockResolvedValue({ data: { requests: [] } });
+  vi.spyOn(axiosInstance, "get").mockResolvedValue({ data: { requests: [] } });
   const post = vi
-    .spyOn(http, "post")
+    .spyOn(axiosInstance, "post")
     .mockRejectedValue(new Error("test transport failure"));
   show();
   const button = await screen.findByRole("button", {
@@ -117,8 +117,8 @@ it("retains the request key after failure so retry cannot duplicate the request"
 });
 
 it("disables requests when the server reports unavailable workflow access", async () => {
-  vi.spyOn(http, "get").mockRejectedValue(new Error("disabled"));
-  const post = vi.spyOn(http, "post");
+  vi.spyOn(axiosInstance, "get").mockRejectedValue(new Error("disabled"));
+  const post = vi.spyOn(axiosInstance, "post");
   show();
   expect(
     await screen.findByText("Statement requests are unavailable"),
@@ -130,7 +130,7 @@ it("disables requests when the server reports unavailable workflow access", asyn
 });
 
 it("keeps the original viewer available after a request is fulfilled", async () => {
-  vi.spyOn(http, "get").mockResolvedValue({
+  vi.spyOn(axiosInstance, "get").mockResolvedValue({
     data: {
       requests: [
         { ...saved, status: "fulfilled", fulfilledAt: "2026-12-04T00:00:00Z" },

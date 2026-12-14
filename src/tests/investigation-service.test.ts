@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { http } from "@src/interceptor/interceptor";
+import { axiosInstance } from "@src/interceptor/interceptor";
 import type {
   AgentAttempt,
   InvestigationRun,
@@ -73,7 +73,7 @@ afterEach(() => {
 
 describe("investigation API client", () => {
   it("rejects malformed states and swapped agent identities before caching them", async () => {
-    const get = vi.spyOn(http, "get");
+    const get = vi.spyOn(axiosInstance, "get");
     const invalid = run();
     invalid.agents.cash_flow.agent = "repayment";
     get.mockResolvedValue({ data: invalid });
@@ -91,7 +91,7 @@ describe("investigation API client", () => {
   });
 
   it("does not treat malformed availability or latest responses as an enabled empty case", async () => {
-    const get = vi.spyOn(http, "get").mockResolvedValue({
+    const get = vi.spyOn(axiosInstance, "get").mockResolvedValue({
       data: { enabled: "true", configured: true, syntheticOnly: true },
     });
     await expect(
@@ -107,7 +107,9 @@ describe("investigation API client", () => {
     ).resolves.toBeNull();
   });
   it("starts with server-owned evidence and the supplied idempotency key", async () => {
-    const post = vi.spyOn(http, "post").mockResolvedValue({ data: run() });
+    const post = vi
+      .spyOn(axiosInstance, "post")
+      .mockResolvedValue({ data: run() });
     await expect(
       startInvestigation({ caseId: "C-2084", requestKey: "request-1" }),
     ).resolves.toEqual(run());
@@ -120,7 +122,9 @@ describe("investigation API client", () => {
 
   it("passes cancellation and rejects wrong-case or wrong-run responses", async () => {
     const signal = new AbortController().signal;
-    const get = vi.spyOn(http, "get").mockResolvedValue({ data: run() });
+    const get = vi
+      .spyOn(axiosInstance, "get")
+      .mockResolvedValue({ data: run() });
     await client.fetchQuery(
       getInvestigation({ caseId: "C-2084", runId: "run-1", signal: signal }),
     );
@@ -136,7 +140,9 @@ describe("investigation API client", () => {
   });
 
   it("retries only the named failed attempt without resending financial inputs", async () => {
-    const post = vi.spyOn(http, "post").mockResolvedValue({ data: run() });
+    const post = vi
+      .spyOn(axiosInstance, "post")
+      .mockResolvedValue({ data: run() });
     const result = await retryInvestigation({
       caseId: "C-2084",
       runId: "run-1",
@@ -163,7 +169,7 @@ describe("investigation API client", () => {
   });
 
   it("propagates request failures without manufacturing a successful run", async () => {
-    vi.spyOn(http, "post").mockRejectedValue(new Error("Unavailable"));
+    vi.spyOn(axiosInstance, "post").mockRejectedValue(new Error("Unavailable"));
     await expect(
       startInvestigation({ caseId: "C-2084", requestKey: "request-1" }),
     ).rejects.toThrow("Unavailable");

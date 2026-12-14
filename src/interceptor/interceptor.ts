@@ -7,12 +7,12 @@ import axios, {
 import { deserialize } from "serializr";
 
 import {
-  API_BASE_URL,
   API_TIMEOUT_MS,
   HTTP_MAX_RETRIES,
   HTTP_MAX_RETRY_DELAY_MS,
   HTTP_RETRY_DELAY_MS,
 } from "@src/constants/config";
+import { API_ROUTES } from "@src/constants/apiRoutes";
 import { commonStrings } from "@src/constants/common";
 import { ApiErrorModel } from "@src/models/apiError.model";
 import type { RetryWaitParams } from "@src/types/http.types";
@@ -28,8 +28,8 @@ const retryableStatuses = new Set([408, 429, 502, 504]);
 const networkErrorCodes = new Set(["ERR_NETWORK", "ECONNABORTED", "ETIMEDOUT"]);
 const timeoutErrorCodes = new Set(["ECONNABORTED", "ETIMEDOUT"]);
 
-export const http = axios.create({
-  baseURL: API_BASE_URL,
+export const axiosInstance = axios.create({
+  baseURL: API_ROUTES.BASE_URL,
   timeout: API_TIMEOUT_MS,
 });
 let bearerToken: string | undefined;
@@ -39,7 +39,7 @@ export const setBearerToken = (token?: string | null) => {
 };
 
 const attachBearerToken = (config: InternalAxiosRequestConfig) => {
-  const base = new URL(API_BASE_URL || "/", window.location.origin);
+  const base = new URL(API_ROUTES.BASE_URL || "/", window.location.origin);
   const requestBase = new URL(
     config.baseURL || base.href,
     window.location.origin,
@@ -150,23 +150,14 @@ const handleResponseError = async (error: unknown): Promise<AxiosResponse> => {
         signal: error.config.signal as AbortSignal | undefined,
       });
       error.config.retryCount = (error.config.retryCount ?? 0) + 1;
-      const response = await http.request(error.config);
+      const response = await axiosInstance.request(error.config);
       return response;
     }
   }
   throw normalizeError(error);
 };
 
-http.interceptors.request.use(attachBearerToken);
-http.interceptors.response.use(undefined, handleResponseError);
+axiosInstance.interceptors.request.use(attachBearerToken);
+axiosInstance.interceptors.response.use(undefined, handleResponseError);
 
-export const storageHttp = axios.create({ timeout: 120000 });
-export const underwritingHttp = axios.create({
-  baseURL: `${API_BASE_URL}/api/underwriting`,
-  timeout: 15000,
-});
-underwritingHttp.interceptors.request.use(() => {
-  throw new Error("Legacy organization sign-in is unavailable");
-});
-
-export default http;
+export default axiosInstance;

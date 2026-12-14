@@ -1,11 +1,9 @@
-import { createModelSchema, optional, primitive } from "serializr";
+import { primitive, serializable } from "serializr";
 
 export class ApiErrorModel {
+  @serializable
   message = "";
+
+  @serializable(primitive())
   code?: string;
 }
-
-createModelSchema(ApiErrorModel, {
-  message: primitive(),
-  code: optional(primitive()),
-});

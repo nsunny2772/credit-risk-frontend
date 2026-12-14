@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Alert, Button, Col, Row, Skeleton, Space, Typography } from "antd";
 
@@ -21,8 +21,6 @@ const {
 } = investigationService();
 
 export const InvestigationPanel = ({ data }: { data: BorrowerWorkspace }) => {
-  const queryClient = useQueryClient();
-
   const caseId = data.reviewCase.id;
   const capabilities = useQuery(getInvestigationCapabilities());
   const latest = useQuery(
@@ -34,8 +32,8 @@ export const InvestigationPanel = ({ data }: { data: BorrowerWorkspace }) => {
   const [selectedId, setSelectedId] = useState<string>();
   const runId = selectedId ?? latest.data?.id ?? "";
   const status = useQuery(getInvestigation({ caseId: caseId, runId: runId }));
-  const start = useMutation(startInvestigationOptions({ queryClient }));
-  const retry = useMutation(retryInvestigationOptions({ queryClient }));
+  const start = useMutation(startInvestigationOptions());
+  const retry = useMutation(retryInvestigationOptions());
   const startKey = useRef<string | null>(null);
   const retryKeys = useRef<Record<string, string>>({});
   const run =
