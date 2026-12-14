@@ -131,3 +131,11 @@ If Amplify fails but GitHub release publication succeeds, fix or retry Amplify s
 Local formatting, lint, TypeScript and production build checks passed. The release config passed validation against the official JSON schema, and workflow triggers, permissions, action pin and concurrency were checked. Package/lock versions remain synchronized at `0.1.0`; existing CI and Amplify files are unchanged. No new dependencies or tests were added. Automatic release PR generation, real semantic bumps, generated changelog/package updates, tag/Release publication, required-check association on a manually dispatched bot branch and unchanged hosted Amplify deployment still require verification after this configuration reaches `main`. No release, tag or PR has been published by the local validation.
 
 References: [Release Please action](https://github.com/googleapis/release-please-action), [manifest configuration](https://github.com/googleapis/release-please/blob/main/docs/manifest-releaser.md), [GitHub workflow triggering restrictions](https://docs.github.com/en/actions/how-tos/writing-workflows/choosing-when-your-workflow-runs/triggering-a-workflow).
+
+## Upload-first policy onboarding
+
+Upload a PDF without entering a title, reference, version or loan product first. The backend generates technical identifiers, verifies the upload and queues extraction. Open the uploaded document to see metadata status, extracted values and page-level quotes. Only missing, conflicting or low-confidence fields are editable in the metadata review panel. Source-quality warnings remain visible, and original extraction evidence is retained after corrections.
+
+Metadata confirmation is separate from policy approval and executable-rule review. Approval dates are prefilled from accepted metadata. Development shared-operator confirmation is explicitly unverified; production independent-review requirements remain a backend concern. The metadata retry/resume action uses saved source artifacts and does not re-upload the PDF or rerun Textract.
+
+This UI requires the backend upload-first onboarding migration and APIs (`/documents/:id/metadata`, `/metadata/retry`, `/metadata/review`). Deploy the backend before this frontend. Existing metadata-bearing documents remain visible. Real new-flow S3/Textract/model acceptance remains a separate verification step.
