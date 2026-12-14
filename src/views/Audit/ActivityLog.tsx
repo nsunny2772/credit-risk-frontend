@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   Alert,
@@ -14,17 +15,17 @@ import {
 import { Link } from "react-router-dom";
 
 import type { ActivityEvent } from "@src/models/workbench.model";
-import {
-  useActivity,
-  useActivityRecord,
-} from "@src/services/workbench.service";
-import { useStatementSource } from "@src/services/statement-document.service";
+import { workbenchService } from "@src/services/workbench.service";
+import { statementDocumentService } from "@src/services/statement-document.service";
 import { AssessmentSummary } from "@src/views/Borrower/AssessmentSummary";
 import { CalculationDrawer } from "@src/views/Borrower/CalculationDrawer";
 import { Evidence } from "@src/views/Borrower/Evidence";
 import { RepaymentFindings } from "@src/views/Borrower/RepaymentFindings";
 import { CashFlowFindings } from "@src/views/Borrower/CashFlowFindings";
 import { StatementImage } from "@src/views/Borrower/StatementImage";
+
+const { getActivity, getActivityRecord } = workbenchService();
+const { getStatementSource } = statementDocumentService();
 
 const labels: Record<string, string> = {
   case_opened: "Review case opened",
@@ -54,15 +55,17 @@ const sourceKinds = new Set([
 ]);
 
 export const ActivityLog = ({ caseId }: { caseId?: string }) => {
-  const activity = useActivity(caseId);
+  const activity = useQuery(getActivity({ caseId: caseId }));
   const [selected, setSelected] = useState<ActivityEvent | null>(null);
   const [calculation, setCalculation] = useState(false);
   const [recordId, setRecordId] = useState<string | null>(null);
-  const record = useActivityRecord(selected);
+  const record = useQuery(getActivityRecord({ event: selected }));
   const sourceOnly = selected ? sourceKinds.has(selected.kind) : false;
-  const source = useStatementSource(
-    selected?.caseId ?? "",
-    sourceOnly ? selected!.recordId : null,
+  const source = useQuery(
+    getStatementSource({
+      caseId: selected?.caseId ?? "",
+      documentId: sourceOnly ? selected!.recordId : null,
+    }),
   );
   return (
     <Card

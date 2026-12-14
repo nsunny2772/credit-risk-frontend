@@ -16,13 +16,22 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 
+import { documentFileMetadata } from "@src/shared/utils/document-file-metadata";
 import {
-  documentApi,
-  documentFileMetadata,
+  documentUploadService,
   type NewDocument,
   type UploadedDocument,
 } from "@src/services/document-upload.service";
 import { formatDateTime } from "@src/shared/utils/format";
+import { QueryKey } from "@src/constants/queryKeys";
+
+const {
+  getDocumentDownload,
+  getCapabilities,
+  getDocuments,
+  reserveDocument,
+  uploadDocument,
+} = documentUploadService();
 
 const errorMessage = (error: unknown) =>
   axios.isAxiosError(error) &&
@@ -38,8 +47,12 @@ const DocumentDownload = ({
   organizationId: string;
   document: UploadedDocument;
 }) => {
+  const queryClient = useQueryClient();
   const download = useMutation({
-    mutationFn: () => documentApi.download(organizationId, document.id),
+    mutationFn: () =>
+      queryClient.fetchQuery(
+        getDocumentDownload({ organizationId, id: document.id }),
+      ),
   });
   const data = download.data;
   const reset = download.reset;
@@ -97,25 +110,16 @@ export const DocumentUploads = ({
     undefined,
   );
   const capabilities = useQuery({
-    queryKey: [
-      "underwriting",
-      subject,
-      organizationId,
-      "document-capabilities",
-    ],
-    queryFn: () => documentApi.capabilities(organizationId),
+    ...getCapabilities({ subject, organizationId: organizationId }),
   });
   const documents = useQuery({
-    queryKey: [
-      "underwriting",
+    ...getDocuments({
       subject,
-      organizationId,
-      "documents",
-      kind,
-      applicationId,
-      after,
-    ],
-    queryFn: () => documentApi.list(organizationId, kind, applicationId, after),
+      organizationId: organizationId,
+      kind: kind,
+      applicationId: applicationId,
+      after: after,
+    }),
   });
   const canUpload = (
     kind === "policy" ? ["owner", "admin"] : ["owner", "admin", "analyst"]
@@ -131,7 +135,7 @@ export const DocumentUploads = ({
     }) => {
       if (!file) throw new Error("Choose the original document");
       setProgress(0);
-      const metadata = await documentFileMetadata(file, kind);
+      const metadata = await documentFileMetadata({ file, kind });
       const input: NewDocument = {
         ...metadata,
         kind,
@@ -148,26 +152,31 @@ export const DocumentUploads = ({
       const fingerprint = JSON.stringify(input);
       if (attempt.current?.fingerprint !== fingerprint)
         attempt.current = { fingerprint, key: crypto.randomUUID() };
-      const reserved = await documentApi.reserve(
-        organizationId,
-        input,
-        attempt.current.key,
-      );
+      const reserved = await reserveDocument({
+        organizationId: organizationId,
+        input: input,
+        requestKey: attempt.current.key,
+      });
       const saved =
         reserved.status === "stored"
           ? reserved
-          : await documentApi.upload(
-              organizationId,
-              reserved.id,
-              file,
-              setProgress,
-            );
+          : await uploadDocument({
+              organizationId: organizationId,
+              id: reserved.id,
+              file: file,
+              onProgress: setProgress,
+            });
       setProgress(100);
       return saved;
     },
     onSuccess: async () => {
       await client.invalidateQueries({
-        queryKey: ["underwriting", subject, organizationId, "documents"],
+        queryKey: [
+          QueryKey.UNDERWRITING,
+          subject,
+          organizationId,
+          QueryKey.DOCUMENTS,
+        ],
       });
     },
   });

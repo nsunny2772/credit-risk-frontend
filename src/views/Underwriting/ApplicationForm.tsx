@@ -2,8 +2,10 @@ import { useState } from "react";
 import { Alert, Button, Form, Input, InputNumber, Select } from "antd";
 import { useMutation } from "@tanstack/react-query";
 
-import { underwritingApi } from "@src/services/underwriting.service";
+import { underwritingService } from "@src/services/underwriting.service";
 import { statementMoneyToPaise } from "@src/shared/utils/statement-money";
+
+const { createApplication } = underwritingService();
 
 export const ApplicationForm = ({
   organizationId,
@@ -25,9 +27,9 @@ export const ApplicationForm = ({
       const amount = statementMoneyToPaise(values.amount);
       if (!amount || amount.startsWith("-") || BigInt(amount) <= 0n)
         throw new Error("Enter a positive loan amount");
-      return underwritingApi.createApplication(
-        organizationId,
-        {
+      return createApplication({
+        organizationId: organizationId,
+        input: {
           borrowerName: values.borrowerName,
           borrowerType: values.borrowerType,
           productCode: values.productCode,
@@ -36,8 +38,8 @@ export const ApplicationForm = ({
           purpose: values.purpose,
           currency: "INR",
         },
-        key,
-      );
+        requestKey: key,
+      });
     },
     onSuccess: (row) => onCreated(row.id),
   });

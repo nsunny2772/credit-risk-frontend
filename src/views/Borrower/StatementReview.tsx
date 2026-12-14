@@ -1,3 +1,4 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import {
   Alert,
@@ -11,14 +12,17 @@ import {
   Typography,
 } from "antd";
 
-import { useStatementSource } from "@src/services/statement-document.service";
-import {
-  useExtractStatement,
-  useStatementExtractions,
-  useStatementVerifications,
-} from "@src/services/statement-extraction.service";
+import { statementDocumentService } from "@src/services/statement-document.service";
+import { statementExtractionService } from "@src/services/statement-extraction.service";
 import { StatementImage } from "./StatementImage";
 import { StatementReviewForm } from "./StatementReviewForm";
+
+const { getStatementSource } = statementDocumentService();
+const {
+  extractStatementOptions,
+  getStatementExtractions,
+  getStatementVerifications,
+} = statementExtractionService();
 
 export const StatementReview = ({
   caseId,
@@ -29,10 +33,18 @@ export const StatementReview = ({
   documentId: string;
   readOnly?: boolean;
 }) => {
-  const source = useStatementSource(caseId, documentId);
-  const extractions = useStatementExtractions(caseId, documentId);
-  const verifications = useStatementVerifications(caseId, documentId);
-  const mutation = useExtractStatement();
+  const queryClient = useQueryClient();
+
+  const source = useQuery(
+    getStatementSource({ caseId: caseId, documentId: documentId }),
+  );
+  const extractions = useQuery(
+    getStatementExtractions({ caseId: caseId, documentId: documentId }),
+  );
+  const verifications = useQuery(
+    getStatementVerifications({ caseId: caseId, documentId: documentId }),
+  );
+  const mutation = useMutation(extractStatementOptions({ queryClient }));
   const key = useRef<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [regions, setRegions] = useState<number[]>([]);

@@ -18,7 +18,8 @@ import {
   Typography,
 } from "antd";
 
-import api, {
+import {
+  creditWorkbenchService,
   workbenchError,
   workbenchPreview,
 } from "@src/services/credit-workbench.service";
@@ -38,6 +39,10 @@ import type {
   RuleDefinition,
   RuleSet,
 } from "@src/types/credit-workbench.types";
+import { QueryKey } from "@src/constants/queryKeys";
+
+const { getRuleSets, createRuleSet, retrieve, transitionRuleSet } =
+  creditWorkbenchService();
 
 const PolicyRules = ({ documents }: PolicyGovernanceProps) => {
   const cache = useQueryClient();
@@ -56,18 +61,14 @@ const PolicyRules = ({ documents }: PolicyGovernanceProps) => {
   );
   const versionId = policy?.policyVersionId ?? policy?.id;
   const rules = useQuery({
-    queryKey: ["cw", "rule-sets", versionId],
-    queryFn: () => {
-      if (!versionId) throw new Error("Select a policy");
-      return api.ruleSets({ policyVersionId: versionId });
-    },
+    ...getRuleSets({ policyVersionId: versionId }),
     enabled: !workbenchPreview && Boolean(versionId),
   });
   const create = useMutation({
-    mutationFn: api.createRuleSet,
+    mutationFn: createRuleSet,
     onSuccess: async () => {
       await cache.invalidateQueries({
-        queryKey: ["cw", "rule-sets", versionId],
+        queryKey: [QueryKey.WORKBENCH, QueryKey.RULE_SETS, versionId],
       });
       setShowCreate(false);
       setRequestKey(crypto.randomUUID());
@@ -78,7 +79,7 @@ const PolicyRules = ({ documents }: PolicyGovernanceProps) => {
     mutationFn: (values: RuleSearchValues) => {
       if (!versionId || !policy?.productCode)
         throw new Error("Select a policy with a loan product");
-      return api.retrieve({
+      return retrieve({
         ...values,
         policyVersionId: versionId,
         productCode: policy.productCodes?.[0] ?? policy.productCode,
@@ -95,10 +96,10 @@ const PolicyRules = ({ documents }: PolicyGovernanceProps) => {
     },
   });
   const transition = useMutation({
-    mutationFn: api.transitionRuleSet,
+    mutationFn: transitionRuleSet,
     onSuccess: async () => {
       await cache.invalidateQueries({
-        queryKey: ["cw", "rule-sets", versionId],
+        queryKey: [QueryKey.WORKBENCH, QueryKey.RULE_SETS, versionId],
       });
       setSelected(undefined);
       transitionForm.resetFields();

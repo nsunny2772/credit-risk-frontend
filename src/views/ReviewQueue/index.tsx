@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   Alert,
@@ -12,11 +13,13 @@ import {
 } from "antd";
 import { Link } from "react-router-dom";
 
-import { useReviewQueue } from "@src/services/workbench.service";
+import { workbenchService } from "@src/services/workbench.service";
 import { formatDateTime, formatMonth } from "@src/shared/utils/format";
 
+const { getReviewQueue } = workbenchService();
+
 export const ReviewQueue = () => {
-  const query = useReviewQueue();
+  const query = useQuery(getReviewQueue());
   const [all, setAll] = useState(false);
   return (
     <section>

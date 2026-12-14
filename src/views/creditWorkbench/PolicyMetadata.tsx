@@ -9,9 +9,12 @@ import {
   Typography,
 } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import axios from "axios";
 
-import api, { workbenchError } from "@src/services/credit-workbench.service";
+import {
+  creditWorkbenchService,
+  workbenchError,
+} from "@src/services/credit-workbench.service";
+import { getAxiosError } from "@src/interceptor/interceptor";
 import type {
   MetadataField,
   MetadataReviewValues,
@@ -21,32 +24,30 @@ import {
   METADATA_LABELS,
   REQUIRED_METADATA_FIELDS,
 } from "@src/constants/policyMetadata.constants";
+import { QueryKey } from "@src/constants/queryKeys";
+
+const { getPolicyMetadata, reviewPolicyMetadata, retryPolicyMetadata } =
+  creditWorkbenchService();
 
 const PolicyMetadata = ({ document, reviewContext }: PolicyMetadataProps) => {
   const cache = useQueryClient();
-  const query = useQuery({
-    queryKey: ["cw", "metadata", document.id],
-    queryFn: () => api.policyMetadata({ id: document.id }),
-    retry: false,
-    refetchInterval: (query) =>
-      query.state.dataUpdateCount < 120 &&
-      (!query.state.data?.metadata ||
-        ["PENDING", "PROCESSING"].includes(query.state.data.metadata.status))
-        ? 5000
-        : false,
-  });
+  const query = useQuery(getPolicyMetadata({ id: document.id }));
   const review = useMutation({
-    mutationFn: api.reviewPolicyMetadata,
+    mutationFn: reviewPolicyMetadata,
     onSettled: async () => {
       await cache.invalidateQueries({
-        queryKey: ["cw", "metadata", document.id],
+        queryKey: [QueryKey.WORKBENCH, QueryKey.METADATA, document.id],
       });
-      await cache.invalidateQueries({ queryKey: ["cw", "policies"] });
-      await cache.invalidateQueries({ queryKey: ["cw", "policy-details"] });
+      await cache.invalidateQueries({
+        queryKey: [QueryKey.WORKBENCH, QueryKey.POLICIES],
+      });
+      await cache.invalidateQueries({
+        queryKey: [QueryKey.WORKBENCH, QueryKey.POLICY_DETAILS],
+      });
     },
   });
   const retry = useMutation({
-    mutationFn: () => api.retryPolicyMetadata({ id: document.id }),
+    mutationFn: () => retryPolicyMetadata({ id: document.id }),
     onSuccess: () => query.refetch(),
   });
   if (query.isPending)
@@ -59,8 +60,7 @@ const PolicyMetadata = ({ document, reviewContext }: PolicyMetadataProps) => {
         className="cw-section"
         type="info"
         message={
-          axios.isAxiosError(query.error) &&
-          query.error.response?.status === 409
+          getAxiosError(query.error)?.response?.status === 409
             ? "Waiting for saved document extraction"
             : workbenchError(query.error)
         }

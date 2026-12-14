@@ -1,3 +1,4 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Alert, Button, Col, Row, Skeleton, Space, Typography } from "antd";
 
@@ -5,28 +6,36 @@ import type { BorrowerWorkspace } from "@src/models/borrower.model";
 import type { AgentName } from "@src/models/investigation.model";
 import {
   investigationIsRunning,
-  useInvestigation,
-  useInvestigationCapabilities,
-  useLatestInvestigation,
-  useRetryInvestigation,
-  useStartInvestigation,
+  investigationService,
 } from "@src/services/investigation.service";
 import { formatDateTime } from "@src/shared/utils/format";
 import { CashFlowFindings } from "./CashFlowFindings";
 import { RepaymentFindings } from "./RepaymentFindings";
 
+const {
+  getInvestigation,
+  getInvestigationCapabilities,
+  getLatestInvestigation,
+  retryInvestigationOptions,
+  startInvestigationOptions,
+} = investigationService();
+
 export const InvestigationPanel = ({ data }: { data: BorrowerWorkspace }) => {
+  const queryClient = useQueryClient();
+
   const caseId = data.reviewCase.id;
-  const capabilities = useInvestigationCapabilities();
-  const latest = useLatestInvestigation(
-    caseId,
-    Boolean(capabilities.data?.enabled),
+  const capabilities = useQuery(getInvestigationCapabilities());
+  const latest = useQuery(
+    getLatestInvestigation({
+      caseId: caseId,
+      enabled: Boolean(capabilities.data?.enabled),
+    }),
   );
   const [selectedId, setSelectedId] = useState<string>();
   const runId = selectedId ?? latest.data?.id ?? "";
-  const status = useInvestigation(caseId, runId);
-  const start = useStartInvestigation();
-  const retry = useRetryInvestigation();
+  const status = useQuery(getInvestigation({ caseId: caseId, runId: runId }));
+  const start = useMutation(startInvestigationOptions({ queryClient }));
+  const retry = useMutation(retryInvestigationOptions({ queryClient }));
   const startKey = useRef<string | null>(null);
   const retryKeys = useRef<Record<string, string>>({});
   const run =

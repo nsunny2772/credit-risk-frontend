@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   Alert,
@@ -13,13 +14,16 @@ import {
 } from "antd";
 
 import type { Policy } from "@src/models/borrower.model";
-import { usePolicyConfiguration } from "@src/services/workbench.service";
-import { usePolicies } from "@src/services/borrower.service";
+import { workbenchService } from "@src/services/workbench.service";
+import { borrowerService } from "@src/services/borrower.service";
 import { formatDate } from "@src/shared/utils/format";
 
+const { getPolicyConfiguration } = workbenchService();
+const { getPolicies } = borrowerService();
+
 export const Policies = () => {
-  const query = usePolicies();
-  const configuration = usePolicyConfiguration();
+  const query = useQuery(getPolicies());
+  const configuration = useQuery(getPolicyConfiguration());
   const [selected, setSelected] = useState<Policy | null>(null);
 
   return (

@@ -1,22 +1,25 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { Alert, Button, Card, Space, Table, Tag, Typography } from "antd";
 
 import type { BorrowerWorkspace } from "@src/models/borrower.model";
-import {
-  useEvidenceRequests,
-  useRequestStatement,
-} from "@src/services/evidence-request.service";
+import { evidenceRequestService } from "@src/services/evidence-request.service";
 import { StatementUpload } from "./StatementUpload";
 import { formatDateTime, formatMonth } from "@src/shared/utils/format";
+
+const { getEvidenceRequests, requestStatementOptions } =
+  evidenceRequestService();
 
 export const StatementRequests = ({
   data,
 }: {
   data: Pick<BorrowerWorkspace, "reviewCase" | "evidence">;
 }) => {
+  const queryClient = useQueryClient();
+
   const caseId = data.reviewCase.id;
-  const requests = useEvidenceRequests(caseId);
-  const mutation = useRequestStatement();
+  const requests = useQuery(getEvidenceRequests({ caseId: caseId }));
+  const mutation = useMutation(requestStatementOptions({ queryClient }));
   const keys = useRef(new Map<string, string>());
   const requestStatement = (statementId: string) => {
     const requestKey = keys.current.get(statementId) ?? crypto.randomUUID();

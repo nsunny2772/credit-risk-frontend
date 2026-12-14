@@ -27,15 +27,14 @@ import type {
   PolicyReviewSelection,
 } from "@src/types/policy-governance.types";
 import PolicyMetadata from "./PolicyMetadata";
-import api, {
+import {
+  creditWorkbenchService,
   workbenchError,
   workbenchPreview,
 } from "@src/services/credit-workbench.service";
 import {
   PREVIEW_POLICIES,
   POLICY_PROCESSING_ACTIVE,
-  POLICY_REFRESH_INTERVAL_MS,
-  POLICY_REFRESH_LIMIT,
 } from "@src/constants/workbench.constants";
 import {
   PageHeading,
@@ -50,6 +49,21 @@ import type {
 } from "@src/types/credit-workbench.types";
 import PolicyRules from "./PolicyRules";
 import PolicyGovernance from "./PolicyGovernance";
+import { QueryKey } from "@src/constants/queryKeys";
+import type { Selection } from "@src/types/credit-workbench.types";
+
+const {
+  getDocuments,
+  getExtraction,
+  getEmbeddings,
+  uploadPolicy,
+  removePolicy,
+  retryPolicyProcessing,
+  retryPolicyIndexing,
+  retryPolicyMetadata,
+  answer: answerPolicy,
+  getDocumentDownload,
+} = creditWorkbenchService();
 
 const PoliciesPage = () => {
   const cache = useQueryClient();
@@ -67,89 +81,62 @@ const PoliciesPage = () => {
   });
   const [source, setSource] = useState<DocumentRecord>();
   const [policyForm] = Form.useForm();
-  const documents = useQuery({
-    queryKey: ["cw", "policies", after],
-    queryFn: () => api.documents({ type: "policy", after }),
-    enabled: !workbenchPreview,
-    refetchInterval: (query) =>
-      !query.state.error &&
-      query.state.dataUpdateCount < POLICY_REFRESH_LIMIT &&
-      query.state.data?.attachments.some(
-        (row) =>
-          POLICY_PROCESSING_ACTIVE.includes(row.processingStatus) ||
-          (row.uploadFirst &&
-            ["PENDING", "PROCESSING"].includes(
-              row.metadataStatus ?? "PENDING",
-            )),
-      )
-        ? POLICY_REFRESH_INTERVAL_MS
-        : false,
-  });
+  const documents = useQuery(getDocuments({ type: "policy", after }));
   const extraction = useQuery({
-    queryKey: ["cw", "extraction", source?.id, page],
-    queryFn: () => {
-      if (!source) throw new Error("Select a document");
-      return api.extraction({ id: source.id, page });
-    },
+    ...getExtraction({ id: source?.id, page }),
     enabled: !workbenchPreview && Boolean(source),
   });
   const embeddings = useQuery({
-    queryKey: ["cw", "policy-embeddings", source?.id],
-    queryFn: () => {
-      if (!source) throw new Error("Select a document");
-      return api.embeddings({ id: source.id });
-    },
+    ...getEmbeddings({ id: source?.id }),
     enabled: !workbenchPreview && Boolean(source),
-    refetchInterval: (query) =>
-      !query.state.error &&
-      query.state.dataUpdateCount < POLICY_REFRESH_LIMIT &&
-      (!query.state.data?.runs.length ||
-        query.state.data.runs.some((run) =>
-          ["PENDING", "EMBEDDING"].includes(run.status),
-        ))
-        ? POLICY_REFRESH_INTERVAL_MS
-        : false,
   });
   const upload = useMutation({
-    mutationFn: (input: PolicyUpload) => api.uploadPolicy(input),
+    mutationFn: (input: PolicyUpload) => uploadPolicy(input),
     onSuccess: async () => {
-      await cache.invalidateQueries({ queryKey: ["cw", "policies"] });
+      await cache.invalidateQueries({
+        queryKey: [QueryKey.WORKBENCH, QueryKey.POLICIES],
+      });
       setShowUpload(false);
       setFile(undefined);
       policyForm.resetFields();
     },
   });
   const remove = useMutation({
-    mutationFn: api.removePolicy,
+    mutationFn: removePolicy,
     onSuccess: async (_result, input) => {
       if (source?.id === input.id) setSource(undefined);
-      await cache.invalidateQueries({ queryKey: ["cw", "policies"] });
+      await cache.invalidateQueries({
+        queryKey: [QueryKey.WORKBENCH, QueryKey.POLICIES],
+      });
     },
   });
   const retryProcessing = useMutation({
     mutationFn: async (row: DocumentRecord) => {
       if (row.processingStatus === "FAILED")
-        return api.retryPolicyProcessing({ id: row.id });
+        return retryPolicyProcessing({ id: row.id });
       if (row.indexingStatus === "FAILED") {
-        const current = await api.embeddings({ id: row.id });
+        const current = await cache.fetchQuery(getEmbeddings({ id: row.id }));
         const failed = current.runs.find(
           (run) => run.status === "FAILED" && run.chunkRunId,
         );
         if (failed?.chunkRunId)
-          return api.retryPolicyIndexing({
+          return retryPolicyIndexing({
             id: row.id,
             chunkRunId: failed.chunkRunId,
           });
       }
-      return api.retryPolicyMetadata({ id: row.id });
+      return retryPolicyMetadata({ id: row.id });
     },
     onSuccess: async () => {
-      await cache.invalidateQueries({ queryKey: ["cw", "policies"] });
+      await cache.invalidateQueries({
+        queryKey: [QueryKey.WORKBENCH, QueryKey.POLICIES],
+      });
     },
   });
-  const answer = useMutation({ mutationFn: api.answer });
+  const answer = useMutation({ mutationFn: answerPolicy });
   const download = useMutation({
-    mutationFn: api.documentDownload,
+    mutationFn: (input: Selection) =>
+      cache.fetchQuery(getDocumentDownload(input)),
     onSuccess: openWorkbenchDownload,
   });
   const rows = workbenchPreview

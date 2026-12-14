@@ -2,7 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Button, Card, Col, Row, Statistic, Table, Typography } from "antd";
 import { Link } from "react-router-dom";
 
-import api, { workbenchPreview } from "@src/services/credit-workbench.service";
+import {
+  creditWorkbenchService,
+  workbenchPreview,
+} from "@src/services/credit-workbench.service";
 import {
   PREVIEW_APPLICATIONS,
   PREVIEW_POLICIES,
@@ -14,17 +17,11 @@ import {
 } from "@src/shared/components/workbenchUi";
 import { formatMoney } from "@src/shared/utils/format";
 
+const { getApplications, getDocuments } = creditWorkbenchService();
+
 const OverviewPage = () => {
-  const applications = useQuery({
-    queryKey: ["cw", "applications"],
-    queryFn: () => api.applications(),
-    enabled: !workbenchPreview,
-  });
-  const policies = useQuery({
-    queryKey: ["cw", "policies"],
-    queryFn: () => api.documents({ type: "policy" }),
-    enabled: !workbenchPreview,
-  });
+  const applications = useQuery(getApplications());
+  const policies = useQuery(getDocuments({ type: "policy" }));
   const rows = workbenchPreview
     ? PREVIEW_APPLICATIONS
     : (applications.data?.applications ?? []);

@@ -16,13 +16,18 @@ import {
 } from "antd";
 import { Link } from "react-router-dom";
 
-import api, { workbenchPreview } from "@src/services/credit-workbench.service";
+import {
+  creditWorkbenchService,
+  workbenchPreview,
+} from "@src/services/credit-workbench.service";
 import {
   PageHeading,
   RequestState,
   Status,
 } from "@src/shared/components/workbenchUi";
 import type { QueueStateInput } from "@src/types/operations-ui.types";
+
+const { getDependencyStatus, getQueueActivity } = creditWorkbenchService();
 
 const stageLabels: Record<string, string> = {
   PROCESS_POLICY_DOCUMENT: "Policy extraction",
@@ -33,16 +38,8 @@ const stageLabels: Record<string, string> = {
 };
 const OperationsPage = () => {
   const [state, setState] = useState<QueueStateInput["state"]>("failed");
-  const readiness = useQuery({
-    queryKey: ["cw", "dependencies"],
-    queryFn: api.dependencyStatus,
-    enabled: !workbenchPreview,
-  });
-  const jobs = useQuery({
-    queryKey: ["cw", "queue", state],
-    queryFn: () => api.queueActivity({ state }),
-    enabled: !workbenchPreview,
-  });
+  const readiness = useQuery(getDependencyStatus());
+  const jobs = useQuery(getQueueActivity({ state }));
   const available = readiness.data?.status === "ok";
   return (
     <>

@@ -1,8 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Alert, Button, Drawer, Spin, Typography } from "antd";
 
-import { useStatementSource } from "@src/services/statement-document.service";
+import { statementDocumentService } from "@src/services/statement-document.service";
 import { StatementImage } from "./StatementImage";
+
+const { getStatementSource } = statementDocumentService();
 
 export const DocumentSource = ({
   caseId,
@@ -14,7 +17,12 @@ export const DocumentSource = ({
   row: string | undefined;
 }) => {
   const [open, setOpen] = useState(false);
-  const source = useStatementSource(caseId, open ? documentId : null);
+  const source = useQuery(
+    getStatementSource({
+      caseId: caseId,
+      documentId: open ? documentId : null,
+    }),
+  );
   return (
     <>
       <Button type="link" onClick={() => setOpen(true)}>

@@ -2,7 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, Empty, Table } from "antd";
 import { Link } from "react-router-dom";
 
-import api, { workbenchPreview } from "@src/services/credit-workbench.service";
+import {
+  creditWorkbenchService,
+  workbenchPreview,
+} from "@src/services/credit-workbench.service";
 import { PREVIEW_APPLICATIONS } from "@src/constants/workbench.constants";
 import {
   PageHeading,
@@ -10,12 +13,10 @@ import {
   Status,
 } from "@src/shared/components/workbenchUi";
 
+const { getApplications } = creditWorkbenchService();
+
 const ReviewPage = () => {
-  const applications = useQuery({
-    queryKey: ["cw", "applications"],
-    queryFn: () => api.applications(),
-    enabled: !workbenchPreview,
-  });
+  const applications = useQuery(getApplications());
   const rows = workbenchPreview
     ? PREVIEW_APPLICATIONS
     : (applications.data?.applications ?? []);

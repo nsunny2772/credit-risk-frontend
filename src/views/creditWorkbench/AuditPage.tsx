@@ -14,7 +14,10 @@ import {
 } from "antd";
 import { Link } from "react-router-dom";
 
-import api, { workbenchPreview } from "@src/services/credit-workbench.service";
+import {
+  creditWorkbenchService,
+  workbenchPreview,
+} from "@src/services/credit-workbench.service";
 import { PREVIEW_APPLICATIONS } from "@src/constants/workbench.constants";
 import {
   PageHeading,
@@ -23,6 +26,9 @@ import {
 } from "@src/shared/components/workbenchUi";
 import type { ReviewEvent } from "@src/types/credit-workbench.types";
 
+const { getApplications, getAssessments, getReviewEvents } =
+  creditWorkbenchService();
+
 const AuditPage = () => {
   const [applicationId, setApplicationId] = useState<string>();
   const [assessmentId, setAssessmentId] = useState<string>();
@@ -30,34 +36,21 @@ const AuditPage = () => {
   const [beforeRevision, setBeforeRevision] = useState<number>();
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<ReviewEvent>();
-  const applications = useQuery({
-    queryKey: ["cw", "applications", after],
-    queryFn: () => api.applications({ after }),
-    enabled: !workbenchPreview,
-  });
+  const applications = useQuery(getApplications({ after }));
   const records = workbenchPreview
     ? PREVIEW_APPLICATIONS
     : (applications.data?.applications ?? []);
   const assessments = useQuery({
-    queryKey: ["cw", "assessments", applicationId],
-    queryFn: () => {
-      if (!applicationId) throw new Error("Select an application");
-      return api.assessments({ applicationId });
-    },
+    ...getAssessments({ applicationId }),
     enabled: !workbenchPreview && Boolean(applicationId),
   });
   const selectedAssessment = assessmentId ?? assessments.data?.[0]?.id;
   const history = useQuery({
-    queryKey: ["cw", "review-events", selectedAssessment, beforeRevision],
-    queryFn: () => {
-      if (!applicationId || !selectedAssessment)
-        throw new Error("Select an assessment");
-      return api.reviewEvents({
-        applicationId,
-        assessmentId: selectedAssessment,
-        beforeRevision,
-      });
-    },
+    ...getReviewEvents({
+      applicationId,
+      assessmentId: selectedAssessment,
+      beforeRevision,
+    }),
     enabled: !workbenchPreview && Boolean(applicationId && selectedAssessment),
   });
   const events = (history.data?.events ?? []).filter((event) =>

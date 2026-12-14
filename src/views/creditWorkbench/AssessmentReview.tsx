@@ -15,7 +15,8 @@ import {
   Typography,
 } from "antd";
 
-import api, {
+import {
+  creditWorkbenchService,
   workbenchError,
   workbenchPreview,
 } from "@src/services/credit-workbench.service";
@@ -23,6 +24,18 @@ import { RequestState, Status } from "@src/shared/components/workbenchUi";
 import { openWorkbenchDownload } from "@src/shared/utils/workbench-download";
 import type { AssessmentSelection } from "@src/types/credit-workbench.types";
 import type { ReviewFormValues } from "@src/types/workbench-ui.types";
+import { QueryKey } from "@src/constants/queryKeys";
+import type { ReportSelection } from "@src/types/credit-workbench.types";
+
+const {
+  getReview,
+  getReviewEvents,
+  getReports,
+  reviewAction,
+  evaluateRules,
+  createReport,
+  getReportDownload,
+} = creditWorkbenchService();
 
 const AssessmentReview = ({
   applicationId,
@@ -33,53 +46,52 @@ const AssessmentReview = ({
   const [beforeRevision, setBeforeRevision] = useState<number>();
   const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
   const [form] = Form.useForm<ReviewFormValues>();
-  const review = useQuery({
-    queryKey: ["cw", "review", applicationId, assessmentId],
-    queryFn: () => api.review(selection),
-    enabled: !workbenchPreview,
-  });
-  const history = useQuery({
-    queryKey: ["cw", "review-events", assessmentId, beforeRevision],
-    queryFn: () => api.reviewEvents({ ...selection, beforeRevision }),
-    enabled: !workbenchPreview,
-  });
-  const reports = useQuery({
-    queryKey: ["cw", "reports", assessmentId],
-    queryFn: () => api.reports(selection),
-    enabled: !workbenchPreview,
-  });
+  const review = useQuery(getReview(selection));
+  const history = useQuery(getReviewEvents({ ...selection, beforeRevision }));
+  const reports = useQuery(getReports(selection));
   const action = useMutation({
-    mutationFn: api.reviewAction,
+    mutationFn: reviewAction,
     onSuccess: async () => {
       setBeforeRevision(undefined);
       setRequestKey(crypto.randomUUID());
       form.resetFields();
       await cache.invalidateQueries({
-        queryKey: ["cw", "review", applicationId, assessmentId],
+        queryKey: [
+          QueryKey.WORKBENCH,
+          QueryKey.REVIEW,
+          applicationId,
+          assessmentId,
+        ],
       });
       await cache.invalidateQueries({
-        queryKey: ["cw", "review-events", assessmentId],
+        queryKey: [QueryKey.WORKBENCH, QueryKey.REVIEW_EVENTS, assessmentId],
       });
     },
   });
   const evaluate = useMutation({
-    mutationFn: api.evaluateRules,
+    mutationFn: evaluateRules,
     onSuccess: async () => {
       await cache.invalidateQueries({
-        queryKey: ["cw", "review", applicationId, assessmentId],
+        queryKey: [
+          QueryKey.WORKBENCH,
+          QueryKey.REVIEW,
+          applicationId,
+          assessmentId,
+        ],
       });
     },
   });
   const generate = useMutation({
-    mutationFn: api.createReport,
+    mutationFn: createReport,
     onSuccess: async () => {
       await cache.invalidateQueries({
-        queryKey: ["cw", "reports", assessmentId],
+        queryKey: [QueryKey.WORKBENCH, QueryKey.REPORTS, assessmentId],
       });
     },
   });
   const download = useMutation({
-    mutationFn: api.reportDownload,
+    mutationFn: (input: ReportSelection) =>
+      cache.fetchQuery(getReportDownload(input)),
     onSuccess: openWorkbenchDownload,
   });
   const bundle = review.data;

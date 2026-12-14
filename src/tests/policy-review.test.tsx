@@ -3,9 +3,41 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
-import api from "@src/services/credit-workbench.service";
 import PoliciesPage from "@src/views/creditWorkbench/PoliciesPage";
 import type { DocumentRecord } from "@src/types/credit-workbench.types";
+
+const api = vi.hoisted(() => ({
+  getDocuments: vi.fn(),
+  getRuleSets: vi.fn(),
+  getExtraction: vi.fn(),
+  getEmbeddings: vi.fn(),
+  getDocumentPreview: vi.fn(),
+  getPolicyDetails: vi.fn(),
+  answer: vi.fn(),
+}));
+vi.mock("@src/services/credit-workbench.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@src/services/credit-workbench.service")
+    >();
+  const real = actual.creditWorkbenchService();
+  return { ...actual, creditWorkbenchService: () => ({ ...real, ...api }) };
+});
+const mockServiceQuery = (
+  method: ReturnType<typeof vi.fn>,
+  result: unknown,
+  key: string,
+  fail = false,
+) => {
+  const fetch = fail
+    ? vi.fn().mockRejectedValue(result)
+    : vi.fn().mockResolvedValue(result);
+  method.mockImplementation((params: unknown) => ({
+    queryKey: ["service-fixture", key, params],
+    queryFn: () => fetch(params),
+  }));
+  return fetch;
+};
 
 const document: DocumentRecord = {
   id: "synthetic-policy",
@@ -45,50 +77,68 @@ const show = () =>
   );
 afterEach(() => vi.restoreAllMocks());
 const setup = () => {
-  vi.spyOn(api, "documents").mockResolvedValue({
-    attachments: [document],
-    nextCursor: null,
-  });
-  vi.spyOn(api, "ruleSets").mockResolvedValue([]);
-  vi.spyOn(api, "extraction").mockRejectedValue(
-    new Error("Synthetic extraction not loaded"),
-  );
-  vi.spyOn(api, "embeddings").mockResolvedValue({ runs: [] });
-  vi.spyOn(api, "documentPreview").mockResolvedValue({
-    url: "https://example.invalid/synthetic.pdf",
-    expiresAt: "2026-12-14T00:10:00Z",
-  });
-  vi.spyOn(api, "policyDetails").mockResolvedValue({
-    policy: {
-      id: document.id,
-      version: "1",
-      status: "approved",
-      effectiveFrom: "2026-12-01",
-      effectiveTo: null,
-      approvedBy: "local-workbench-operator",
-      approvedAt: "2026-12-14T00:00:00Z",
+  mockServiceQuery(
+    api.getDocuments,
+    {
+      attachments: [document],
+      nextCursor: null,
     },
-    lifecycleStatus: "active",
-    actions: ["view_details", "view_original", "retire"],
-    blocking: false,
-    indexReady: true,
-    approvalMode: "shared_operator",
-    operatorVerified: false,
-    comparison: null,
-    history: [
-      {
-        id: "audit-1",
-        action: "policy.approve",
-        actorSubject: "local-workbench-operator",
-        recordedAt: "2026-12-14T00:00:00Z",
-        details: {
-          previousStatus: "draft",
-          resultingStatus: "approved",
-          reason: "Verified synthetic source evidence",
-        },
+    "getDocuments",
+    false,
+  );
+  mockServiceQuery(api.getRuleSets, [], "getRuleSets", false);
+  mockServiceQuery(
+    api.getExtraction,
+    new Error("Synthetic extraction not loaded"),
+    "getExtraction",
+    true,
+  );
+  mockServiceQuery(api.getEmbeddings, { runs: [] }, "getEmbeddings", false);
+  mockServiceQuery(
+    api.getDocumentPreview,
+    {
+      url: "https://example.invalid/synthetic.pdf",
+      expiresAt: "2026-12-14T00:10:00Z",
+    },
+    "getDocumentPreview",
+    false,
+  );
+  mockServiceQuery(
+    api.getPolicyDetails,
+    {
+      policy: {
+        id: document.id,
+        version: "1",
+        status: "approved",
+        effectiveFrom: "2026-12-01",
+        effectiveTo: null,
+        approvedBy: "local-workbench-operator",
+        approvedAt: "2026-12-14T00:00:00Z",
       },
-    ],
-  });
+      lifecycleStatus: "active",
+      actions: ["view_details", "view_original", "retire"],
+      blocking: false,
+      indexReady: true,
+      approvalMode: "shared_operator",
+      operatorVerified: false,
+      comparison: null,
+      history: [
+        {
+          id: "audit-1",
+          action: "policy.approve",
+          actorSubject: "local-workbench-operator",
+          recordedAt: "2026-12-14T00:00:00Z",
+          details: {
+            previousStatus: "draft",
+            resultingStatus: "approved",
+            reason: "Verified synthetic source evidence",
+          },
+        },
+      ],
+    },
+    "getPolicyDetails",
+    false,
+  );
 };
 it("shows saved status and moves governance/history into the selected-policy drawer", async () => {
   setup();
@@ -114,13 +164,13 @@ it("shows saved status and moves governance/history into the selected-policy dra
       name: "I reviewed the original PDF and any flagged extracted information.",
     }),
   ).toBeInTheDocument();
-  expect(api.policyDetails).toHaveBeenCalledWith({
+  expect(api.getPolicyDetails).toHaveBeenCalledWith({
     policyVersionId: document.id,
   });
 });
 it("keeps version and historical-date selection in advanced filters and submits the simple question", async () => {
   setup();
-  const answer = vi.spyOn(api, "answer").mockResolvedValue({
+  const answer = api.answer.mockResolvedValue({
     status: "insufficient_evidence",
     claims: [],
     sources: [],

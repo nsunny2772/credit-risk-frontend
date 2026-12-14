@@ -14,7 +14,8 @@ import {
 } from "antd";
 import { Link, useNavigate } from "react-router-dom";
 
-import api, {
+import {
+  creditWorkbenchService,
   workbenchError,
   workbenchPreview,
 } from "@src/services/credit-workbench.service";
@@ -28,6 +29,9 @@ import { formatMoney } from "@src/shared/utils/format";
 import { statementMoneyToPaise } from "@src/shared/utils/statement-money";
 import type { ApplicationCreate } from "@src/types/credit-workbench.types";
 import type { ApplicationFormValues } from "@src/types/workbench-ui.types";
+import { QueryKey } from "@src/constants/queryKeys";
+
+const { getApplications, createApplication } = creditWorkbenchService();
 
 const ApplicationsPage = () => {
   const cache = useQueryClient();
@@ -38,15 +42,13 @@ const ApplicationsPage = () => {
   const [showCreate, setShowCreate] = useState(false);
   const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
   const [form] = Form.useForm<ApplicationFormValues>();
-  const applications = useQuery({
-    queryKey: ["cw", "applications", after],
-    queryFn: () => api.applications({ after }),
-    enabled: !workbenchPreview,
-  });
+  const applications = useQuery(getApplications({ after }));
   const create = useMutation({
-    mutationFn: (input: ApplicationCreate) => api.createApplication(input),
+    mutationFn: (input: ApplicationCreate) => createApplication(input),
     onSuccess: async (record) => {
-      await cache.invalidateQueries({ queryKey: ["cw", "applications"] });
+      await cache.invalidateQueries({
+        queryKey: [QueryKey.WORKBENCH, QueryKey.APPLICATIONS],
+      });
       setShowCreate(false);
       navigate(`/applications/${record.id}`);
     },

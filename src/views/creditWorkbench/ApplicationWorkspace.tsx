@@ -20,7 +20,8 @@ import {
 } from "antd";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
-import api, {
+import {
+  creditWorkbenchService,
   workbenchError,
   workbenchPreview,
 } from "@src/services/credit-workbench.service";
@@ -40,6 +41,20 @@ import type { SourceReference } from "@src/types/credit-workbench.types";
 import type { StartAssessmentValues } from "@src/types/workbench-ui.types";
 import FinancialVerification from "./FinancialVerification";
 import AssessmentReview from "./AssessmentReview";
+import { QueryKey } from "@src/constants/queryKeys";
+import type { Selection } from "@src/types/credit-workbench.types";
+
+const {
+  getApplication,
+  getAssessments,
+  getMetrics,
+  getDocuments,
+  getCapabilities,
+  getAssessmentDetail,
+  startAssessment,
+  retryAgent,
+  getDocumentDownload,
+} = creditWorkbenchService();
 
 const ApplicationWorkspace = () => {
   const { applicationId = "" } = useParams();
@@ -50,41 +65,23 @@ const ApplicationWorkspace = () => {
   const [source, setSource] = useState<SourceReference>();
   const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
   const application = useQuery({
-    queryKey: ["cw", "application", applicationId],
-    queryFn: () => api.application({ applicationId }),
+    ...getApplication({ applicationId }),
     enabled: !workbenchPreview && Boolean(applicationId),
   });
   const assessments = useQuery({
-    queryKey: ["cw", "assessments", applicationId],
-    queryFn: () => api.assessments({ applicationId }),
+    ...getAssessments({ applicationId }),
     enabled: !workbenchPreview && Boolean(applicationId),
-    refetchInterval: (query) =>
-      query.state.data?.some((record) =>
-        ["queued", "running"].includes(record.status),
-      )
-        ? 3000
-        : false,
   });
   const metrics = useQuery({
-    queryKey: ["cw", "metrics", applicationId],
-    queryFn: () => api.metrics({ applicationId }),
+    ...getMetrics({ applicationId }),
     enabled: !workbenchPreview && Boolean(applicationId),
   });
   const documents = useQuery({
-    queryKey: ["cw", "evidence", applicationId],
-    queryFn: () => api.documents({ type: "borrower", applicationId }),
+    ...getDocuments({ type: "borrower", applicationId }),
     enabled: !workbenchPreview && Boolean(applicationId),
   });
-  const capabilities = useQuery({
-    queryKey: ["cw", "capabilities"],
-    queryFn: api.capabilities,
-    enabled: !workbenchPreview,
-  });
-  const policies = useQuery({
-    queryKey: ["cw", "policies"],
-    queryFn: () => api.documents({ type: "policy" }),
-    enabled: !workbenchPreview,
-  });
+  const capabilities = useQuery(getCapabilities());
+  const policies = useQuery(getDocuments({ type: "policy" }));
   const record = workbenchPreview
     ? PREVIEW_APPLICATIONS.find((record) => record.id === applicationId)
     : application.data;
@@ -92,11 +89,7 @@ const ApplicationWorkspace = () => {
   const assessmentId = selectedId ?? search.get("assessment") ?? runs[0]?.id;
   const loadedAssessment = runs.find((run) => run.id === assessmentId);
   const detail = useQuery({
-    queryKey: ["cw", "assessment", applicationId, assessmentId],
-    queryFn: () => {
-      if (!assessmentId) throw new Error("Select an assessment");
-      return api.assessmentDetail({ applicationId, assessmentId });
-    },
+    ...getAssessmentDetail({ applicationId, assessmentId }),
     enabled: !workbenchPreview && Boolean(assessmentId) && !loadedAssessment,
   });
   const assessment = loadedAssessment ?? detail.data;
@@ -109,10 +102,10 @@ const ApplicationWorkspace = () => {
     ? PREVIEW_POLICIES
     : (policies.data?.attachments ?? []);
   const start = useMutation({
-    mutationFn: api.startAssessment,
+    mutationFn: startAssessment,
     onSuccess: async (result) => {
       await cache.invalidateQueries({
-        queryKey: ["cw", "assessments", applicationId],
+        queryKey: [QueryKey.WORKBENCH, QueryKey.ASSESSMENTS, applicationId],
       });
       setSelectedId(result.assessmentId);
       setShowStart(false);
@@ -120,16 +113,17 @@ const ApplicationWorkspace = () => {
     },
   });
   const retry = useMutation({
-    mutationFn: api.retryAgent,
+    mutationFn: retryAgent,
     onSuccess: async (result) => {
       await cache.invalidateQueries({
-        queryKey: ["cw", "assessments", applicationId],
+        queryKey: [QueryKey.WORKBENCH, QueryKey.ASSESSMENTS, applicationId],
       });
       setSelectedId(result.assessmentId);
     },
   });
   const download = useMutation({
-    mutationFn: api.documentDownload,
+    mutationFn: (input: Selection) =>
+      cache.fetchQuery(getDocumentDownload(input)),
     onSuccess: openWorkbenchDownload,
   });
   const sourcePolicy = Object.values(assessment?.agents ?? {})
