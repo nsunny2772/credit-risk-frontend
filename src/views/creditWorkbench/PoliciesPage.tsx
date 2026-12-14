@@ -4,6 +4,8 @@ import {
   Alert,
   Button,
   Card,
+  Checkbox,
+  Collapse,
   Drawer,
   Empty,
   Form,
@@ -19,6 +21,11 @@ import {
   Upload,
 } from "antd";
 
+import type {
+  PolicyReviewValues,
+  PolicyReviewContext,
+  PolicyReviewSelection,
+} from "@src/types/policy-governance.types";
 import PolicyMetadata from "./PolicyMetadata";
 import api, {
   workbenchError,
@@ -52,6 +59,12 @@ const PoliciesPage = () => {
   const [file, setFile] = useState<File>();
   const [progress, setProgress] = useState(0);
   const [page, setPage] = useState(1);
+  const [reviewAction, setReviewAction] =
+    useState<PolicyReviewValues["action"]>();
+  const [reviewContext, setReviewContext] = useState<PolicyReviewContext>({
+    reason: "",
+    confirmed: false,
+  });
   const [source, setSource] = useState<DocumentRecord>();
   const [policyForm] = Form.useForm();
   const documents = useQuery({
@@ -113,6 +126,27 @@ const PoliciesPage = () => {
       await cache.invalidateQueries({ queryKey: ["cw", "policies"] });
     },
   });
+  const retryProcessing = useMutation({
+    mutationFn: async (row: DocumentRecord) => {
+      if (row.processingStatus === "FAILED")
+        return api.retryPolicyProcessing({ id: row.id });
+      if (row.indexingStatus === "FAILED") {
+        const current = await api.embeddings({ id: row.id });
+        const failed = current.runs.find(
+          (run) => run.status === "FAILED" && run.chunkRunId,
+        );
+        if (failed?.chunkRunId)
+          return api.retryPolicyIndexing({
+            id: row.id,
+            chunkRunId: failed.chunkRunId,
+          });
+      }
+      return api.retryPolicyMetadata({ id: row.id });
+    },
+    onSuccess: async () => {
+      await cache.invalidateQueries({ queryKey: ["cw", "policies"] });
+    },
+  });
   const answer = useMutation({ mutationFn: api.answer });
   const download = useMutation({
     mutationFn: api.documentDownload,
@@ -121,6 +155,13 @@ const PoliciesPage = () => {
   const rows = workbenchPreview
     ? PREVIEW_POLICIES
     : (documents.data?.attachments ?? []);
+  const openPolicy = ({ document, action }: PolicyReviewSelection) => {
+    if (source?.id !== document.id)
+      setReviewContext({ reason: "", confirmed: false });
+    setReviewAction(action);
+    setPage(1);
+    setSource(document);
+  };
   return (
     <>
       <PageHeading
@@ -138,6 +179,9 @@ const PoliciesPage = () => {
         error={documents.error}
         retry={() => void documents.refetch()}
       />
+      {retryProcessing.isError && (
+        <Alert type="error" message={workbenchError(retryProcessing.error)} />
+      )}
       {remove.isError && (
         <Alert
           className="cw-section"
@@ -153,74 +197,149 @@ const PoliciesPage = () => {
           scroll={{ x: 700 }}
           columns={[
             {
-              title: "Document",
+              title: "Policy title",
               render: (_, row) => (
                 <Button
                   type="link"
-                  onClick={() => {
-                    setPage(1);
-                    setSource(row);
-                  }}
+                  onClick={() =>
+                    openPolicy({ document: row, action: undefined })
+                  }
                 >
                   {row.title}
                 </Button>
               ),
             },
             { title: "Version", dataIndex: "policyVersion" },
-            { title: "Product", dataIndex: "productCode" },
             {
-              title: "Upload",
-              render: (_, row) => <Status value={row.status} />,
+              title: "Loan product",
+              dataIndex: "productCode",
+              render: (value) => value ?? "Needs review",
             },
             {
-              title: "Metadata",
-              render: (_, row) =>
-                row.uploadFirst ? (
-                  <Status value={row.metadataStatus ?? "PENDING"} />
-                ) : (
-                  "Existing metadata"
-                ),
+              title: "Effective date",
+              dataIndex: "effectiveFrom",
+              render: (value) => value ?? "Not confirmed",
             },
             {
-              title: "Processing",
-              render: (_, row) => <Status value={row.processingStatus} />,
+              title: "Processing status",
+              render: (_, row) => (
+                <Space direction="vertical">
+                  <Status value={row.processingStatus} />
+                  {row.indexingStatus && <Status value={row.indexingStatus} />}
+                </Space>
+              ),
+            },
+            {
+              title: "Approval status",
+              render: (_, row) => (
+                <Status
+                  value={
+                    row.lifecycleStatus ??
+                    row.policyStatus ??
+                    "pending_approval"
+                  }
+                />
+              ),
             },
             {
               title: "Actions",
               fixed: "right",
               render: (_, row) => (
-                <Popconfirm
-                  title={`Delete ${row.title}?`}
-                  description="Removes this policy from the active list. Original files and audit history are retained."
-                  okText="Delete"
-                  cancelText="Cancel"
-                  okButtonProps={{ danger: true }}
-                  onConfirm={() => remove.mutateAsync({ id: row.id })}
-                  disabled={
-                    workbenchPreview ||
-                    remove.isPending ||
-                    row.policyStatus === "approved" ||
-                    POLICY_PROCESSING_ACTIVE.includes(row.processingStatus)
-                  }
-                >
+                <Space wrap>
                   <Button
-                    danger
-                    type="text"
+                    type="link"
+                    onClick={() =>
+                      openPolicy({ document: row, action: undefined })
+                    }
+                  >
+                    View details
+                  </Button>
+                  {["draft", "correction_requested"].includes(
+                    row.policyStatus ?? "",
+                  ) && (
+                    <Button
+                      type="link"
+                      onClick={() =>
+                        openPolicy({ document: row, action: "approve" })
+                      }
+                    >
+                      Review and approve
+                    </Button>
+                  )}
+                  {row.policyStatus === "approved" && (
+                    <Button
+                      type="link"
+                      onClick={() =>
+                        openPolicy({ document: row, action: "retire" })
+                      }
+                    >
+                      Retire policy
+                    </Button>
+                  )}
+                  <Button
+                    type="link"
+                    onClick={() => download.mutate({ id: row.id })}
+                    disabled={workbenchPreview}
+                  >
+                    View original PDF
+                  </Button>
+                  {row.policyStatus === "draft" && (
+                    <Button
+                      type="link"
+                      onClick={() =>
+                        openPolicy({
+                          document: row,
+                          action: "request_correction",
+                        })
+                      }
+                    >
+                      Request correction
+                    </Button>
+                  )}
+                  {(row.processingStatus === "FAILED" ||
+                    row.metadataStatus === "FAILED" ||
+                    row.indexingStatus === "FAILED") && (
+                    <Button
+                      type="link"
+                      loading={retryProcessing.isPending}
+                      onClick={() => retryProcessing.mutate(row)}
+                    >
+                      Retry processing
+                    </Button>
+                  )}
+                  <Popconfirm
+                    title={`Delete ${row.title}?`}
+                    description="Removes this policy from the active list. Original files and audit history are retained."
+                    okText="Delete"
+                    cancelText="Cancel"
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => remove.mutateAsync({ id: row.id })}
                     disabled={
                       workbenchPreview ||
                       remove.isPending ||
                       row.policyStatus === "approved" ||
                       POLICY_PROCESSING_ACTIVE.includes(row.processingStatus)
                     }
-                    title={
-                      row.policyStatus === "approved"
-                        ? "Retire this policy before deleting it"
-                        : undefined
-                    }
                   >
-                    Delete
-                  </Button>
-                </Popconfirm>
+                    <Button
+                      danger
+                      type="text"
+                      disabled={
+                        workbenchPreview ||
+                        remove.isPending ||
+                        row.policyStatus === "approved" ||
+                        POLICY_PROCESSING_ACTIVE.includes(row.processingStatus)
+                      }
+                      title={
+                        row.policyStatus === "approved"
+                          ? "Retire this policy before deleting it"
+                          : undefined
+                      }
+                    >
+                      Delete
+                    </Button>
+                  </Popconfirm>
+                </Space>
               ),
             },
           ]}
@@ -259,34 +378,68 @@ const PoliciesPage = () => {
           onFinish={(values: PolicyQuery) => answer.mutate(values)}
         >
           <Form.Item
-            name="policyVersionId"
-            label="Policy version"
+            name="productCode"
+            label="Loan product"
             rules={[{ required: true }]}
           >
             <Select
-              placeholder="Select a policy version"
-              options={rows.map((doc) => ({
-                label: `${doc.title} · ${doc.policyVersion}`,
-                value: doc.policyVersionId ?? doc.id,
-              }))}
+              showSearch
+              placeholder="Select a loan product"
+              options={[
+                ...new Set(
+                  rows
+                    .flatMap((row) =>
+                      row.productCodes?.length
+                        ? row.productCodes
+                        : [row.productCode],
+                    )
+                    .filter((code): code is string => Boolean(code)),
+                ),
+              ].map((value) => ({ value, label: value }))}
             />
           </Form.Item>
-          <Space wrap align="start">
-            <Form.Item
-              name="productCode"
-              label="Loan product"
-              rules={[{ required: true }]}
-            >
-              <Input placeholder="SME_TERM" />
-            </Form.Item>
-            <Form.Item
-              name="assessmentDate"
-              label="Policy as of"
-              rules={[{ required: true }]}
-            >
-              <Input type="date" />
-            </Form.Item>
-          </Space>
+          <Collapse
+            className="cw-section"
+            items={[
+              {
+                key: "advanced",
+                label: "Advanced filters",
+                children: (
+                  <>
+                    <Form.Item
+                      name="policyVersionId"
+                      label="Specific policy version (optional)"
+                    >
+                      <Select
+                        allowClear
+                        options={rows
+                          .filter((doc) =>
+                            ["approved", "retired"].includes(
+                              doc.policyStatus ?? "",
+                            ),
+                          )
+                          .map((doc) => ({
+                            label: `${doc.title} · ${doc.policyVersion}`,
+                            value: doc.policyVersionId ?? doc.id,
+                          }))}
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      name="assessmentDate"
+                      label="Historical effective date (optional)"
+                    >
+                      <Input type="date" />
+                    </Form.Item>
+                    <p className="cw-muted">
+                      Uses today's business date in India unless a historical
+                      date is selected. Only policies approved and applicable on
+                      that date are searched.
+                    </p>
+                  </>
+                ),
+              },
+            ]}
+          />
           <Form.Item
             name="query"
             label="Question"
@@ -318,7 +471,7 @@ const PoliciesPage = () => {
             {answer.data.status === "insufficient_evidence" ? (
               <Alert
                 type="info"
-                message="The retrieved policy evidence does not support an answer."
+                message="No applicable indexed policy evidence supports an answer for this product and date."
               />
             ) : (
               answer.data.claims.map((claim, index) => (
@@ -329,13 +482,27 @@ const PoliciesPage = () => {
                       {citation.quote}
                       <br />
                       <small>
-                        {
-                          answer.data?.sources.find(
-                            (source) => source.chunkId === citation.chunkId,
-                          )?.policyVersion
-                        }{" "}
-                        · Source {citation.chunkId}
+                        {(() => {
+                          const source = answer.data?.sources.find(
+                            (item) => item.chunkId === citation.chunkId,
+                          );
+                          return source
+                            ? `${source.policyTitle} · Version ${source.policyVersion} · ${source.clauseReference ?? "Policy passage"} · Pages ${source.pageStart}–${source.pageEnd}`
+                            : "Source unavailable";
+                        })()}
                       </small>
+                      <Button
+                        type="link"
+                        onClick={() => {
+                          const source = answer.data?.sources.find(
+                            (item) => item.chunkId === citation.chunkId,
+                          );
+                          if (source)
+                            download.mutate({ id: source.documentId });
+                        }}
+                      >
+                        View original source
+                      </Button>
                     </blockquote>
                   ))}
                 </div>
@@ -344,9 +511,6 @@ const PoliciesPage = () => {
           </div>
         )}
       </Card>
-      <section className="cw-section">
-        <PolicyGovernance documents={rows} />
-      </section>
       <section className="cw-section">
         <PolicyRules documents={rows} />
       </section>
@@ -436,9 +600,12 @@ const PoliciesPage = () => {
       </Modal>
       <Drawer
         title={source?.title ?? "Policy source"}
-        width={660}
+        width={920}
         open={Boolean(source)}
-        onClose={() => setSource(undefined)}
+        onClose={() => {
+          setSource(undefined);
+          setReviewAction(undefined);
+        }}
       >
         <Space>
           <Status
@@ -466,8 +633,50 @@ const PoliciesPage = () => {
             Open original PDF
           </Button>
         </Space>
+        {!workbenchPreview && source && (
+          <section className="cw-section">
+            <Typography.Title level={4}>Review notes</Typography.Title>
+            <label htmlFor="policy-review-reason">Review reason</label>
+            <Input.TextArea
+              id="policy-review-reason"
+              rows={3}
+              maxLength={1000}
+              value={reviewContext.reason}
+              onChange={(event) =>
+                setReviewContext({
+                  ...reviewContext,
+                  reason: event.target.value,
+                })
+              }
+              placeholder="Record the source checks and reason for your action (at least 10 characters)."
+            />
+            <Checkbox
+              className="cw-section"
+              checked={reviewContext.confirmed}
+              onChange={(event) =>
+                setReviewContext({
+                  ...reviewContext,
+                  confirmed: event.target.checked,
+                })
+              }
+            >
+              I reviewed the original PDF and any flagged extracted information.
+            </Checkbox>
+          </section>
+        )}
         {!workbenchPreview && source?.uploadFirst && (
-          <PolicyMetadata document={source} />
+          <PolicyMetadata
+            reviewContext={reviewContext}
+            document={rows.find((row) => row.id === source.id) ?? source}
+          />
+        )}
+        {!workbenchPreview && source && (
+          <PolicyGovernance
+            key={`${source.id}:${reviewAction ?? "details"}`}
+            initialAction={reviewAction}
+            reviewContext={reviewContext}
+            document={rows.find((row) => row.id === source.id) ?? source}
+          />
         )}
         {!workbenchPreview && (
           <div className="cw-section">

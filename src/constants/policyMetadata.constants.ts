@@ -4,7 +4,7 @@ export const METADATA_LABELS: Record<MetadataField, string> = {
   title: "Title",
   policyReference: "Policy reference",
   version: "Version",
-  loanProduct: "Loan product",
+  loanProduct: "Applicable loan products (comma-separated when multiple)",
   effectiveFrom: "Effective from",
   effectiveUntil: "Effective until",
   supersedesPolicyReference: "Supersedes policy reference",

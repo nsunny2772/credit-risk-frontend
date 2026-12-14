@@ -55,5 +55,6 @@ export interface MetadataReviewRequest extends MetadataReviewValues {
   revision: number;
 }
 export interface PolicyMetadataProps {
+  reviewContext?: import("@src/types/policy-governance.types").PolicyReviewContext;
   document: DocumentRecord;
 }

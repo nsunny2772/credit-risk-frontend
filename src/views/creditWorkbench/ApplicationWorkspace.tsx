@@ -464,7 +464,11 @@ const ApplicationWorkspace = () => {
           >
             <Select
               options={policyRows
-                .filter((policy) => policy.productCode === record?.productCode)
+                .filter((policy) =>
+                  policy.productCodes?.length
+                    ? policy.productCodes.includes(record?.productCode ?? "")
+                    : policy.productCode === record?.productCode,
+                )
                 .map((policy) => ({
                   value: policy.policyVersionId ?? policy.id,
                   label: `${policy.title} · ${policy.policyVersion}`,
