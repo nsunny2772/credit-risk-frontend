@@ -25,6 +25,11 @@ export interface DocumentRecord {
   uploadFirst?: boolean;
   metadataStatus?: string | null;
   policyStatus?: string | null;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  approvedAt?: string | null;
+  lifecycleStatus?: string | null;
+  indexingStatus?: string;
   id: string;
   type: "policy" | "borrower";
   applicationId: string | null;
@@ -34,6 +39,7 @@ export interface DocumentRecord {
   policyVersion: string | null;
   policyVersionId: string | null;
   productCode: string | null;
+  productCodes?: string[];
   fileName: string;
   mediaType: string;
   byteSize: number;
@@ -201,12 +207,14 @@ export interface ReviewActionInput
   expectedRevision: number;
   acknowledgeLimitations: boolean;
 }
-export interface PolicyQuery extends PolicySelection {
+export interface PolicyQuery {
+  policyVersionId?: string;
   query: string;
   productCode: string;
-  assessmentDate: string;
+  assessmentDate?: string;
 }
 export interface PolicyPassage {
+  policyTitle: string;
   chunkId: string;
   text: string;
   score: number;
@@ -275,7 +283,9 @@ export interface RuleSetCreation extends PolicySelection, RequestIdentity {
   definition: RuleDefinition;
 }
 export interface PolicyTransition extends PolicySelection {
-  action: "approve" | "retire";
+  expectedMetadataRevision?: number;
+  action: "approve" | "retire" | "reject" | "request_correction";
+  requestKey?: string;
   reason: string;
   effectiveFrom?: string;
   effectiveTo?: string | null;

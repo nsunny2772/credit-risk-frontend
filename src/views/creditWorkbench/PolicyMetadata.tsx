@@ -22,7 +22,7 @@ import {
   REQUIRED_METADATA_FIELDS,
 } from "@src/constants/policyMetadata.constants";
 
-const PolicyMetadata = ({ document }: PolicyMetadataProps) => {
+const PolicyMetadata = ({ document, reviewContext }: PolicyMetadataProps) => {
   const cache = useQueryClient();
   const query = useQuery({
     queryKey: ["cw", "metadata", document.id],
@@ -42,6 +42,7 @@ const PolicyMetadata = ({ document }: PolicyMetadataProps) => {
         queryKey: ["cw", "metadata", document.id],
       });
       await cache.invalidateQueries({ queryKey: ["cw", "policies"] });
+      await cache.invalidateQueries({ queryKey: ["cw", "policy-details"] });
     },
   });
   const retry = useMutation({
@@ -80,11 +81,15 @@ const PolicyMetadata = ({ document }: PolicyMetadataProps) => {
         }
       />
     );
-  const needsReview = record.status === "REVIEW_REQUIRED";
+  const correctionRequested =
+    query.data?.approval.status === "correction_requested";
+  const needsReview =
+    record.status === "REVIEW_REQUIRED" || correctionRequested;
   const duplicate = record.issues.includes("DUPLICATE_POLICY_VERSION");
   const needsCorrection = (field: MetadataField) =>
     needsReview &&
     Boolean(
+      correctionRequested ||
       record.extracted?.[field].issues.length ||
       (duplicate && ["policyReference", "version"].includes(field)),
     );
@@ -147,6 +152,12 @@ const PolicyMetadata = ({ document }: PolicyMetadataProps) => {
             id: document.id,
             revision: record.revision,
             ...values,
+            ...(reviewContext
+              ? {
+                  reason: reviewContext.reason,
+                  confirmExtraction: reviewContext.confirmed,
+                }
+              : {}),
           })
         }
       >
@@ -214,31 +225,46 @@ const PolicyMetadata = ({ document }: PolicyMetadataProps) => {
         })}
         {needsReview && (
           <>
-            <Form.Item
-              name="reason"
-              label="Review reason"
-              rules={[{ required: true, min: 10, max: 1000 }]}
+            {!reviewContext && (
+              <>
+                <Form.Item
+                  name="reason"
+                  label="Review reason"
+                  rules={[{ required: true, min: 10, max: 1000 }]}
+                >
+                  <Input.TextArea rows={3} />
+                </Form.Item>
+                <Form.Item
+                  name="confirmExtraction"
+                  valuePropName="checked"
+                  rules={[
+                    {
+                      validator: async (_rule, value: boolean) => {
+                        if (!value)
+                          throw new Error(
+                            "Confirm the flagged source information",
+                          );
+                      },
+                    },
+                  ]}
+                >
+                  <Checkbox>
+                    I checked the flagged metadata and extraction warnings
+                    against the original PDF.
+                  </Checkbox>
+                </Form.Item>
+              </>
+            )}
+            <Button
+              type="primary"
+              htmlType="submit"
+              loading={review.isPending}
+              disabled={Boolean(
+                reviewContext &&
+                (reviewContext.reason.trim().length < 10 ||
+                  !reviewContext.confirmed),
+              )}
             >
-              <Input.TextArea rows={3} />
-            </Form.Item>
-            <Form.Item
-              name="confirmExtraction"
-              valuePropName="checked"
-              rules={[
-                {
-                  validator: async (_rule, value: boolean) => {
-                    if (!value)
-                      throw new Error("Confirm the flagged source information");
-                  },
-                },
-              ]}
-            >
-              <Checkbox>
-                I checked the flagged metadata and extraction warnings against
-                the original PDF.
-              </Checkbox>
-            </Form.Item>
-            <Button type="primary" htmlType="submit" loading={review.isPending}>
               Confirm flagged information
             </Button>
           </>

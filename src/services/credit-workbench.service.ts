@@ -1,5 +1,6 @@
 import axios, { type AxiosRequestConfig } from "axios";
 
+import type { PolicyDetails } from "@src/types/policy-governance.types";
 import type {
   PolicyMetadataResponse,
   MetadataReviewRequest,
@@ -208,6 +209,25 @@ const createWorkbenchService = () => {
     });
     return result;
   };
+  const retryPolicyIndexing = async ({
+    id,
+    chunkRunId,
+  }: Selection & { chunkRunId: string }) => {
+    const result = await request({
+      method: "POST",
+      url: `${await root()}/documents/${encodeURIComponent(id)}/embeddings`,
+      data: { chunkRunId },
+    });
+    return result;
+  };
+  const retryPolicyProcessing = async ({ id }: Selection) => {
+    const result = await request({
+      method: "POST",
+      url: `${await root()}/documents/${encodeURIComponent(id)}/complete`,
+      data: {},
+    });
+    return result;
+  };
   const retryPolicyMetadata = async ({ id }: Selection) => {
     const result = await request<{ queued: boolean }>({
       method: "POST",
@@ -235,6 +255,13 @@ const createWorkbenchService = () => {
     });
     return result;
   };
+  const documentPreview = async ({ id }: Selection) => {
+    const result = await request<Download>({
+      url: `${await root()}/documents/${encodeURIComponent(id)}/download`,
+      params: { view: "inline" },
+    });
+    return result;
+  };
   const extraction = async ({ id, page = 1 }: PolicyExtractionSelection) => {
     const result = await request<ExtractionPage>({
       url: `${await root()}/documents/${encodeURIComponent(id)}/extraction`,
@@ -244,7 +271,12 @@ const createWorkbenchService = () => {
   };
   const embeddings = async ({ id }: Selection) => {
     const result = await request<{
-      runs: { id: string; status: string; errorCode: string | null }[];
+      runs: {
+        id: string;
+        chunkRunId?: string;
+        status: string;
+        errorCode: string | null;
+      }[];
     }>({
       url: `${await root()}/documents/${encodeURIComponent(id)}/embeddings`,
     });
@@ -445,11 +477,18 @@ const createWorkbenchService = () => {
     });
     return result;
   };
+  const policyDetails = async ({ policyVersionId }: PolicySelection) => {
+    const result = await request<PolicyDetails>({
+      url: `${await root()}/policy-versions/${encodeURIComponent(policyVersionId)}`,
+    });
+    return result;
+  };
   const transitionPolicy = async (input: PolicyTransition) => {
-    const { policyVersionId, ...data } = input;
+    const { policyVersionId, requestKey, ...data } = input;
     const result = await request<PolicyVersionRecord>({
       method: "POST",
       url: `${await root()}/policy-versions/${encodeURIComponent(policyVersionId)}/transition`,
+      headers: requestKey ? { "Idempotency-Key": requestKey } : undefined,
       data,
     });
     return result;
@@ -480,8 +519,11 @@ const createWorkbenchService = () => {
     removePolicy,
     policyMetadata,
     retryPolicyMetadata,
+    retryPolicyProcessing,
+    retryPolicyIndexing,
     reviewPolicyMetadata,
     documentDownload,
+    documentPreview,
     extraction,
     embeddings,
     metrics,
@@ -506,6 +548,7 @@ const createWorkbenchService = () => {
     ruleSets,
     createRuleSet,
     transitionPolicy,
+    policyDetails,
     transitionRuleSet,
     evaluateRules,
   };

@@ -1,296 +1,383 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
-  Card,
   Checkbox,
-  Col,
+  Collapse,
   Descriptions,
   Form,
   Input,
-  Row,
   Select,
   Space,
+  Timeline,
   Typography,
 } from "antd";
 
+import { POLICY_ACTION_LABELS as LABELS } from "@src/constants/policyGovernance.constants";
 import api, {
   workbenchError,
   workbenchPreview,
 } from "@src/services/credit-workbench.service";
-import { Status } from "@src/shared/components/workbenchUi";
-import { openWorkbenchDownload } from "@src/shared/utils/workbench-download";
+import { Status, RequestState } from "@src/shared/components/workbenchUi";
 import type {
-  PolicyApprovalValues,
   PolicyGovernanceProps,
-} from "@src/types/workbench-ui.types";
+  PolicyReviewValues,
+} from "@src/types/policy-governance.types";
 
-const PolicyGovernance = ({ documents }: PolicyGovernanceProps) => {
-  const [selectedId, setSelectedId] = useState<string>();
-  const [form] = Form.useForm<PolicyApprovalValues>();
+const PolicyGovernance = ({
+  document,
+  initialAction,
+  reviewContext,
+}: PolicyGovernanceProps) => {
   const cache = useQueryClient();
-  const policy = documents.find(
-    (document) =>
-      (document.policyVersionId ?? document.id) ===
-      (selectedId ?? documents[0]?.policyVersionId),
-  );
-  const action = Form.useWatch("action", form) ?? "approve";
+  const [form] = Form.useForm<PolicyReviewValues>();
+  const operation = useRef({ payload: "", key: crypto.randomUUID() });
+  const details = useQuery({
+    queryKey: ["cw", "policy-details", document.id],
+    queryFn: () =>
+      api.policyDetails({
+        policyVersionId: document.policyVersionId ?? document.id,
+      }),
+    enabled: !workbenchPreview,
+    refetchInterval: (query) =>
+      !query.state.error &&
+      query.state.data?.blocking &&
+      query.state.dataUpdateCount < 120
+        ? 5000
+        : false,
+  });
   const metadata = useQuery({
-    queryKey: ["cw", "metadata", policy?.id],
-    queryFn: () => {
-      if (!policy) throw new Error("Select a policy version");
-      return api.policyMetadata({ id: policy.id });
-    },
-    enabled: Boolean(policy?.uploadFirst) && !workbenchPreview,
+    queryKey: ["cw", "metadata", document.id],
+    queryFn: () => api.policyMetadata({ id: document.id }),
+    enabled: Boolean(document.uploadFirst) && !workbenchPreview,
     retry: false,
   });
-  useEffect(() => {
-    const values = metadata.data?.metadata?.values;
-    if (values && !form.isFieldTouched("effectiveFrom"))
-      form.setFieldsValue({
-        effectiveFrom: values.effectiveFrom ?? undefined,
-        effectiveTo: values.effectiveUntil ?? undefined,
-      });
-  }, [metadata.data, form]);
-
+  const original = useQuery({
+    queryKey: ["cw", "policy-pdf", document.id],
+    queryFn: () => api.documentPreview({ id: document.id }),
+    enabled: !workbenchPreview,
+    staleTime: 30000,
+    gcTime: 60000,
+  });
+  const action = Form.useWatch("action", form) ?? initialAction ?? "approve";
   const transition = useMutation({
     mutationFn: api.transitionPolicy,
     onSuccess: async () => {
       form.resetFields();
-      await cache.invalidateQueries({ queryKey: ["cw", "policies"] });
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: ["cw", "policies"] }),
+        cache.invalidateQueries({
+          queryKey: ["cw", "policy-details", document.id],
+        }),
+        cache.invalidateQueries({ queryKey: ["cw", "metadata", document.id] }),
+      ]);
     },
   });
-  const download = useMutation({
-    mutationFn: api.documentDownload,
-    onSuccess: openWorkbenchDownload,
-  });
-  const outcome =
-    transition.data?.id === policy?.policyVersionId
-      ? transition.data
-      : undefined;
-  const submit = (values: PolicyApprovalValues) => {
-    if (!policy) return;
-    const common = {
-      policyVersionId: policy.policyVersionId ?? policy.id,
-      action: values.action,
-      reason: values.reason,
-    };
-    transition.mutate(
-      values.action === "approve"
-        ? {
-            ...common,
-            effectiveFrom: values.effectiveFrom,
-            effectiveTo: values.effectiveTo || null,
-          }
-        : common,
-    );
-  };
+  const values = metadata.data?.metadata?.values;
+  useEffect(() => {
+    if (!form.isFieldTouched("effectiveFrom"))
+      form.setFieldsValue({
+        effectiveFrom:
+          details.data?.policy.effectiveFrom ??
+          values?.effectiveFrom ??
+          undefined,
+        effectiveTo:
+          details.data?.policy.effectiveTo ??
+          values?.effectiveUntil ??
+          undefined,
+      });
+  }, [details.data, values, form]);
+  const allowed = details.data?.actions ?? [];
+  const choices = (Object.keys(LABELS) as (keyof typeof LABELS)[]).filter(
+    (key) => allowed.includes(key),
+  );
+  useEffect(() => {
+    if (
+      details.data?.policy.status === "approved" &&
+      details.data.actions.includes("retire")
+    )
+      form.setFieldsValue({ action: "retire" });
+  }, [details.data?.policy.status, details.data?.actions, form]);
+  const displayedChoices = choices.includes(action)
+    ? choices
+    : [action, ...choices];
+  const blocked =
+    !allowed.includes(action) ||
+    (action === "approve" && details.data?.blocking);
   return (
-    <Card title="Policy approval & version governance">
-      <Typography.Paragraph type="secondary">
-        Review the original policy, confirm its effective dates and record
-        approval or retirement. Policy approval and executable-rule activation
-        are separate decisions.
-      </Typography.Paragraph>
-      {metadata.data && (
-        <Alert
+    <section className="cw-section">
+      <Typography.Title level={4}>Review & governance</Typography.Title>
+      <RequestState
+        loading={details.isFetching && !details.data}
+        error={details.error}
+        retry={() => void details.refetch()}
+      />
+      {details.data && (
+        <>
+          <Alert
+            type="info"
+            message={
+              details.data.approvalMode === "shared_operator"
+                ? "Shared-operator approval — no authenticated or independent reviewer"
+                : "Independent review required"
+            }
+            description="Source approval makes the document eligible for policy answers. Executable rules require separate validation and activation."
+          />
+          <Descriptions
+            className="cw-section"
+            column={1}
+            items={[
+              {
+                key: "approval",
+                label: "Saved approval",
+                children: <Status value={details.data.policy.status} />,
+              },
+              {
+                key: "applicability",
+                label: "Applicability",
+                children: <Status value={details.data.lifecycleStatus} />,
+              },
+              {
+                key: "index",
+                label: "Search indexing",
+                children: details.data.indexReady ? "Ready" : "Not ready",
+              },
+            ]}
+          />
+        </>
+      )}
+      {original.data && /^https?:\/\//.test(original.data.url) && (
+        <div className="cw-section">
+          <Typography.Title level={5}>Original policy PDF</Typography.Title>
+          <iframe
+            title={`Original PDF: ${document.title}`}
+            src={original.data.url}
+            style={{ width: "100%", height: 540, border: "1px solid #deded8" }}
+          />
+          <Button onClick={() => void original.refetch()}>
+            Refresh PDF access
+          </Button>
+        </div>
+      )}
+      {original.error && (
+        <Alert type="warning" message={workbenchError(original.error)} />
+      )}
+      {details.data?.comparison && (
+        <Collapse
           className="cw-section"
-          type="info"
-          message={
-            metadata.data.approval.independentReviewerRequired
-              ? "Independent approval is required by the current deployment policy"
-              : "Development approval uses a shared, unverified operator; this is not independent review"
-          }
+          items={[
+            {
+              key: "comparison",
+              label: `Changes from version ${details.data.comparison.previous.version}`,
+              children: (
+                <>
+                  {!details.data.comparison.complete && (
+                    <Alert
+                      type="info"
+                      message="Clause comparison is waiting for both versions to finish chunking."
+                    />
+                  )}
+                  {details.data.comparison.metadata.map((change) => (
+                    <p key={change.field}>
+                      <strong>{change.field}</strong>:{" "}
+                      {String(change.previous ?? "Not specified")} →{" "}
+                      {String(change.current ?? "Not specified")}
+                    </p>
+                  ))}
+                  <p>
+                    {details.data.comparison.addedCount} added or changed chunks
+                    · {details.data.comparison.removedCount} removed or changed
+                    chunks
+                  </p>
+                  <p className="cw-muted">
+                    Text changes are detected by checksum; this is not a
+                    semantic or regulatory assessment. Up to 20 changes per side
+                    are shown.
+                  </p>
+                  {details.data.comparison.changedClauses.map(
+                    (clause, index) => (
+                      <blockquote key={index} className="cw-source">
+                        <small>
+                          {clause.change} · {clause.clause ?? "Policy passage"}{" "}
+                          · Page {clause.page}
+                        </small>
+                        <p>{clause.text}</p>
+                      </blockquote>
+                    ),
+                  )}
+                </>
+              ),
+            },
+          ]}
         />
       )}
-      <Row gutter={[24, 24]}>
-        <Col xs={24} lg={11}>
-          <Select
-            aria-label="Policy version for governance"
-            style={{ width: "100%" }}
-            placeholder="Select a policy version"
-            disabled={transition.isPending}
-            value={policy?.policyVersionId ?? policy?.id}
-            options={documents.map((document) => ({
-              value: document.policyVersionId ?? document.id,
-              label: `${document.title} · ${document.policyVersion}`,
-            }))}
-            onChange={(value) => {
-              setSelectedId(value);
-              form.resetFields();
-              transition.reset();
-            }}
-          />
-          {policy && (
+      {details.data?.blocking && (
+        <Alert
+          className="cw-section"
+          type="warning"
+          message="Approval is blocked until metadata, extraction review and search indexing are complete."
+        />
+      )}
+      {choices.length > 0 && (
+        <Form
+          form={form}
+          layout="vertical"
+          initialValues={{
+            action: initialAction ?? choices[0],
+            confirm: false,
+          }}
+          disabled={transition.isPending}
+          onValuesChange={() => {
+            transition.reset();
+          }}
+          onFinish={(input: PolicyReviewValues) => {
+            const payload = {
+              policyVersionId: document.policyVersionId ?? document.id,
+              action: input.action,
+              reason: reviewContext?.reason ?? input.reason,
+              ...(input.action === "approve"
+                ? {
+                    effectiveFrom: input.effectiveFrom,
+                    effectiveTo: input.effectiveTo || null,
+                    expectedMetadataRevision: metadata.data?.metadata?.revision,
+                  }
+                : {}),
+            };
+            const fingerprint = JSON.stringify(payload);
+            if (operation.current.payload !== fingerprint)
+              operation.current = {
+                payload: fingerprint,
+                key: crypto.randomUUID(),
+              };
+            transition.mutate({
+              ...payload,
+              requestKey: operation.current.key,
+            });
+          }}
+        >
+          <Form.Item
+            name="action"
+            label="Review action"
+            rules={[{ required: true }]}
+          >
+            <Select
+              options={displayedChoices.map((value) => ({
+                value,
+                label: LABELS[value],
+                disabled: !allowed.includes(value),
+              }))}
+            />
+          </Form.Item>
+          {action === "approve" && (
+            <Space wrap align="start">
+              <Form.Item
+                name="effectiveFrom"
+                label="Effective from"
+                rules={[{ required: true }]}
+              >
+                <Input type="date" />
+              </Form.Item>
+              <Form.Item name="effectiveTo" label="Effective until (optional)">
+                <Input type="date" />
+              </Form.Item>
+            </Space>
+          )}
+          {!reviewContext && (
             <>
-              <Descriptions
-                className="cw-section"
-                column={1}
-                items={[
+              <Form.Item
+                name="reason"
+                label="Review reason"
+                rules={[{ required: true, min: 10, max: 1000 }]}
+              >
+                <Input.TextArea rows={3} />
+              </Form.Item>
+              <Form.Item
+                name="confirm"
+                valuePropName="checked"
+                rules={[
                   {
-                    key: "version",
-                    label: "Source version",
-                    children: policy.policyVersion,
-                  },
-                  {
-                    key: "product",
-                    label: "Loan product",
-                    children: policy.productCode,
-                  },
-                  {
-                    key: "processing",
-                    label: "Document processing",
-                    children: <Status value={policy.processingStatus} />,
-                  },
-                  {
-                    key: "approval",
-                    label: "Latest loaded outcome",
-                    children: outcome ? (
-                      <Status value={outcome.status} />
-                    ) : (
-                      "No approval outcome loaded"
-                    ),
+                    validator: async (_rule, value: boolean) => {
+                      if (!value)
+                        throw new Error(
+                          "Confirm that you reviewed the source document",
+                        );
+                    },
                   },
                 ]}
-              />
-              <Button
-                loading={download.isPending}
-                disabled={workbenchPreview}
-                onClick={() => download.mutate({ id: policy.id })}
               >
-                Open original policy PDF
-              </Button>
+                <Checkbox>
+                  I reviewed the original document and extracted information.
+                </Checkbox>
+              </Form.Item>
             </>
           )}
-          <Alert
-            className="cw-section"
-            type="info"
-            showIcon
-            message="Document upload does not mean policy approval"
-            description="The current policy list does not expose saved approval status. An outcome is shown here only after a successful action in this session; unknown status is never treated as approved."
-          />
-          {outcome && (
-            <Alert
-              className="cw-section"
-              type="success"
-              message={`Policy ${outcome.status}`}
-              description={
-                outcome.approvedAt
-                  ? `Recorded ${new Date(outcome.approvedAt).toLocaleString()} · ${outcome.approvedBy ?? ""}`
-                  : "The policy version update was saved."
-              }
-            />
-          )}
-          {download.isError && (
-            <Alert type="error" message={workbenchError(download.error)} />
-          )}
-        </Col>
-        <Col xs={24} lg={13}>
-          <Form
-            form={form}
-            layout="vertical"
-            initialValues={{ action: "approve", confirm: false }}
+          <Button
+            type="primary"
+            htmlType="submit"
             disabled={
-              !policy ||
-              transition.isPending ||
+              Boolean(blocked) ||
+              workbenchPreview ||
               Boolean(
-                policy.uploadFirst &&
-                metadata.data?.metadata?.status !== "READY",
+                reviewContext &&
+                (reviewContext.reason.trim().length < 10 ||
+                  !reviewContext.confirmed),
               )
             }
-            onFinish={submit}
-            onValuesChange={() => transition.reset()}
+            loading={transition.isPending}
           >
-            <Form.Item
-              name="action"
-              label="Policy action"
-              rules={[{ required: true }]}
-            >
-              <Select
-                options={[
-                  { value: "approve", label: "Approve source version" },
-                  { value: "retire", label: "Retire approved version" },
-                ]}
-              />
-            </Form.Item>
-            {action === "approve" && (
-              <Space wrap align="start">
-                <Form.Item
-                  name="effectiveFrom"
-                  label="Effective from"
-                  rules={[{ required: true }]}
-                >
-                  <Input type="date" />
-                </Form.Item>
-                <Form.Item
-                  name="effectiveTo"
-                  label="Effective until (optional)"
-                  dependencies={["effectiveFrom"]}
-                  rules={[
-                    ({ getFieldValue }) => ({
-                      validator: async (_rule, value: string | undefined) => {
-                        if (
-                          value &&
-                          getFieldValue("effectiveFrom") &&
-                          value < getFieldValue("effectiveFrom")
-                        )
-                          throw new Error(
-                            "End date must not precede the start date",
-                          );
-                      },
-                    }),
-                  ]}
-                >
-                  <Input type="date" />
-                </Form.Item>
-              </Space>
-            )}
-            <Form.Item
-              name="reason"
-              label="Review reason"
-              rules={[{ required: true, min: 10, max: 1000 }]}
-            >
-              <Input.TextArea
-                rows={4}
-                placeholder="Record the source checks and reason for this action."
-              />
-            </Form.Item>
-            <Form.Item
-              name="confirm"
-              valuePropName="checked"
-              rules={[
-                {
-                  validator: async (_rule, value: boolean) => {
-                    if (!value)
-                      throw new Error(
-                        "Confirm your source review before submitting",
-                      );
-                  },
-                },
-              ]}
-            >
-              <Checkbox>
-                I reviewed the source version and confirm this policy action.
-              </Checkbox>
-            </Form.Item>
-            {transition.isError && (
-              <Alert type="error" message={workbenchError(transition.error)} />
-            )}
-            <Button
-              type="primary"
-              htmlType="submit"
-              disabled={workbenchPreview || !policy}
-              loading={transition.isPending}
-            >
-              {action === "retire"
-                ? "Record retirement"
-                : "Record policy approval"}
-            </Button>
-          </Form>
-        </Col>
-      </Row>
-    </Card>
+            {LABELS[action]}
+          </Button>
+        </Form>
+      )}
+      {transition.isError && (
+        <Alert
+          className="cw-section"
+          type="error"
+          message={workbenchError(transition.error)}
+        />
+      )}
+      {transition.isSuccess && (
+        <Alert
+          className="cw-section"
+          type="success"
+          message="Policy action saved"
+        />
+      )}
+      <Typography.Title level={5}>Approval history</Typography.Title>
+      {details.data?.history.length ? (
+        <Timeline
+          items={details.data.history.map((event) => ({
+            key: event.id,
+            children: (
+              <>
+                <strong>
+                  {event.action
+                    .replace("policy_metadata.", "Metadata ")
+                    .replace("policy.", "")
+                    .replaceAll("_", " ")}
+                </strong>
+                {event.details.previousStatus &&
+                  event.details.resultingStatus && (
+                    <p>
+                      {event.details.previousStatus} →{" "}
+                      {event.details.resultingStatus}
+                    </p>
+                  )}
+                <p>{event.details.reason}</p>
+                <small>
+                  {new Date(event.recordedAt).toLocaleString()} ·{" "}
+                  {event.actorSubject} (unverified operator)
+                </small>
+              </>
+            ),
+          }))}
+        />
+      ) : (
+        <p>No policy actions have been recorded.</p>
+      )}
+    </section>
   );
 };
 export default PolicyGovernance;

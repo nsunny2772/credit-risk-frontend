@@ -39,7 +39,7 @@ The evidence tab includes statement processing/retry, source-version/page select
 
 ### Policy version governance UI
 
-Policies includes a source-review panel with effective dates, approval/retirement reasons and explicit confirmation. It opens the original document and submits only the selected action's fields. The current backend list exposes document processing, not saved policy approval state; the panel therefore reports an outcome only from an actual successful mutation response and does not infer approval from an uploaded PDF. Automatic indexing and backend access setup remain separate blockers; no chunk-approval UI or backend bypass was added. Static validation only, without tests or integration execution.
+Policy review opens from the selected policy table record. The drawer shows the original PDF, extracted metadata and provenance, flagged issues, indexing state, saved approval/applicability, version changes and audit history. A single review reason and original-source confirmation are shared by metadata correction and governance actions, without re-entry. Approval, correction requests, rejection and retirement use the selected version automatically; there is no second version picker or standalone approval form. Status comes from persisted backend records and is refreshed after successful actions. Shared-operator actions are explicitly unverified; this feature does not restore login or claim independent identity.
 
 ### Rule-set management UI
 
@@ -139,3 +139,11 @@ Upload a PDF without entering a title, reference, version or loan product first.
 Metadata confirmation is separate from policy approval and executable-rule review. Approval dates are prefilled from accepted metadata. Development shared-operator confirmation is explicitly unverified; production independent-review requirements remain a backend concern. The metadata retry/resume action uses saved source artifacts and does not re-upload the PDF or rerun Textract.
 
 This UI requires the backend upload-first onboarding migration and APIs (`/documents/:id/metadata`, `/metadata/retry`, `/metadata/review`). Deploy the backend before this frontend. Existing metadata-bearing documents remain visible. Real new-flow S3/Textract/model acceptance remains a separate verification step.
+
+### Policy review and sourced questions
+
+The table focuses on title, version, loan product, effective date, processing/indexing, approval/applicability and contextual actions. Review and approval are consolidated in the selected record's drawer. Accepted metadata prepopulates dates; flagged or explicitly requested corrections preserve original source evidence. Source approval remains separate from executable-rule activation. Failed-stage retry actions reuse saved OCR and chunk artifacts where available.
+
+The default question form asks only for a declared loan product and a question. Advanced filters expose an optional exact policy version and historical date; otherwise the backend resolves applicable approved versions using its current Indian business date. Declared multi-product policies appear under each product. Answers show policy title/version, clause, page range and original-document access. No applicable evidence produces an explicit empty-evidence message. Generated interpretations still need source review; no retrieval accuracy is claimed.
+
+Requires the backend consolidated-governance feature and its four forward migrations. The signed PDF viewer uses the verified inline-download API; ordinary file downloads retain attachment behavior. Frontend regressions check persisted review/history and the simple question contract. Live AWS/provider acceptance and deployment are separate.

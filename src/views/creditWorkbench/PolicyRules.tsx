@@ -81,7 +81,7 @@ const PolicyRules = ({ documents }: PolicyGovernanceProps) => {
       return api.retrieve({
         ...values,
         policyVersionId: versionId,
-        productCode: policy.productCode,
+        productCode: policy.productCodes?.[0] ?? policy.productCode,
       });
     },
     onSuccess: (result) => {
