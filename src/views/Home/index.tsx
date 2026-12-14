@@ -1,9 +1,14 @@
+import { useQuery } from "@tanstack/react-query";
 import { Alert, Card, Space, Tag, Typography } from "antd";
-import { useHealth } from "@src/services/health.service";
+
+import { healthService } from "@src/services/health.service";
 import { Button } from "@src/shared/components/Button";
 import styles from "./home.module.scss";
+
+const { getHealth } = healthService();
+
 export const Home = () => {
-  const health = useHealth();
+  const health = useQuery(getHealth());
   const handleRefresh = () => {
     void health.refetch();
   };

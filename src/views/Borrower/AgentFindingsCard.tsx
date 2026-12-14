@@ -19,9 +19,11 @@ import type {
   AgentName,
   InvestigationCitation,
 } from "@src/models/investigation.model";
-import { getPolicies } from "@src/services/borrower.service";
+import { borrowerService } from "@src/services/borrower.service";
 import { formatMonth } from "@src/shared/utils/format";
 import { Evidence } from "./Evidence";
+
+const { getPolicies } = borrowerService();
 
 export interface AgentFindingsProps {
   data: Pick<BorrowerWorkspace, "borrower" | "evidence">;
@@ -57,8 +59,7 @@ export const AgentFindingsCard = ({
   const label = agent === "repayment" ? "repayment" : "cash-flow";
   const [selected, setSelected] = useState<InvestigationCitation | null>(null);
   const policyQuery = useQuery({
-    queryKey: ["policies"],
-    queryFn: getPolicies,
+    ...getPolicies(),
     enabled: selected?.kind === "policy",
     retry: false,
   });

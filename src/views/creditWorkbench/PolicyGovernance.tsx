@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -16,7 +15,8 @@ import {
 } from "antd";
 
 import { POLICY_ACTION_LABELS as LABELS } from "@src/constants/policyGovernance.constants";
-import api, {
+import {
+  creditWorkbenchService,
   workbenchError,
   workbenchPreview,
 } from "@src/services/credit-workbench.service";
@@ -25,6 +25,14 @@ import type {
   PolicyGovernanceProps,
   PolicyReviewValues,
 } from "@src/types/policy-governance.types";
+import { QueryKey } from "@src/constants/queryKeys";
+
+const {
+  getPolicyDetails,
+  getPolicyMetadata,
+  getDocumentPreview,
+  transitionPolicy,
+} = creditWorkbenchService();
 
 const PolicyGovernance = ({
   document,
@@ -34,44 +42,31 @@ const PolicyGovernance = ({
   const cache = useQueryClient();
   const [form] = Form.useForm<PolicyReviewValues>();
   const operation = useRef({ payload: "", key: crypto.randomUUID() });
-  const details = useQuery({
-    queryKey: ["cw", "policy-details", document.id],
-    queryFn: () =>
-      api.policyDetails({
-        policyVersionId: document.policyVersionId ?? document.id,
-      }),
-    enabled: !workbenchPreview,
-    refetchInterval: (query) =>
-      !query.state.error &&
-      query.state.data?.blocking &&
-      query.state.dataUpdateCount < 120
-        ? 5000
-        : false,
-  });
+  const details = useQuery(
+    getPolicyDetails({
+      policyVersionId: document.policyVersionId ?? document.id,
+    }),
+  );
   const metadata = useQuery({
-    queryKey: ["cw", "metadata", document.id],
-    queryFn: () => api.policyMetadata({ id: document.id }),
+    ...getPolicyMetadata({ id: document.id }),
     enabled: Boolean(document.uploadFirst) && !workbenchPreview,
-    retry: false,
   });
-  const original = useQuery({
-    queryKey: ["cw", "policy-pdf", document.id],
-    queryFn: () => api.documentPreview({ id: document.id }),
-    enabled: !workbenchPreview,
-    staleTime: 30000,
-    gcTime: 60000,
-  });
+  const original = useQuery(getDocumentPreview({ id: document.id }));
   const action = Form.useWatch("action", form) ?? initialAction ?? "approve";
   const transition = useMutation({
-    mutationFn: api.transitionPolicy,
+    mutationFn: transitionPolicy,
     onSuccess: async () => {
       form.resetFields();
       await Promise.all([
-        cache.invalidateQueries({ queryKey: ["cw", "policies"] }),
         cache.invalidateQueries({
-          queryKey: ["cw", "policy-details", document.id],
+          queryKey: [QueryKey.WORKBENCH, QueryKey.POLICIES],
         }),
-        cache.invalidateQueries({ queryKey: ["cw", "metadata", document.id] }),
+        cache.invalidateQueries({
+          queryKey: [QueryKey.WORKBENCH, QueryKey.POLICY_DETAILS, document.id],
+        }),
+        cache.invalidateQueries({
+          queryKey: [QueryKey.WORKBENCH, QueryKey.METADATA, document.id],
+        }),
       ]);
     },
   });

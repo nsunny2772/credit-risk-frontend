@@ -1,3 +1,4 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import {
   Alert,
@@ -16,11 +17,13 @@ import type {
   StatementValues,
   StatementVerification,
 } from "@src/models/statement-extraction.model";
-import { useVerifyStatement } from "@src/services/statement-extraction.service";
+import { statementExtractionService } from "@src/services/statement-extraction.service";
 import {
   statementMoneyToPaise,
   statementPaiseToMoney,
 } from "@src/shared/utils/statement-money";
+
+const { verifyStatementOptions } = statementExtractionService();
 
 interface Draft {
   borrowerId: string;
@@ -86,9 +89,11 @@ export const StatementReviewForm = ({
   verification: StatementVerification | undefined;
   onSource: (ids: number[]) => void;
 }) => {
+  const queryClient = useQueryClient();
+
   const result = extraction.result!;
   const [form] = Form.useForm<Draft>();
-  const mutation = useVerifyStatement();
+  const mutation = useMutation(verifyStatementOptions({ queryClient }));
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const values = verification?.values;

@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
   Button,
@@ -14,7 +15,7 @@ import {
 } from "antd";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
-import { useBorrower } from "@src/services/borrower.service";
+import { borrowerService } from "@src/services/borrower.service";
 import { formatDate, formatMoney } from "@src/shared/utils/format";
 import { AssessmentPanel } from "./AssessmentPanel";
 import { Activity } from "./Activity";
@@ -23,9 +24,11 @@ import { StatementRequests } from "./StatementRequests";
 import { InvestigationPanel } from "./InvestigationPanel";
 import styles from "./borrower.module.scss";
 
+const { getBorrower } = borrowerService();
+
 export const Borrower = () => {
   const { borrowerId = "" } = useParams();
-  const query = useBorrower(borrowerId);
+  const query = useQuery(getBorrower({ id: borrowerId }));
   const [search, setSearch] = useSearchParams();
   const requestedTab = search.get("tab") ?? "overview";
   const activeTab = [

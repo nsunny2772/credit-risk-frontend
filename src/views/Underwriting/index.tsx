@@ -19,10 +19,18 @@ import {
 } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { underwritingApi } from "@src/services/underwriting.service";
+import { underwritingService } from "@src/services/underwriting.service";
 import { formatMoney, formatDateTime } from "@src/shared/utils/format";
 import { ApplicationForm } from "./ApplicationForm";
 import { DocumentUploads } from "./DocumentUploads";
+import { QueryKey } from "@src/constants/queryKeys";
+
+const {
+  getOrganizations,
+  getApplications,
+  getApplication,
+  createOrganization,
+} = underwritingService();
 
 export const UnderwritingWorkspace = ({ subject }: { subject: string }) => {
   const client = useQueryClient();
@@ -30,26 +38,29 @@ export const UnderwritingWorkspace = ({ subject }: { subject: string }) => {
   const [applicationId, setApplicationId] = useState<string>();
   const [after, setAfter] = useState<string>();
   const [showCreate, setShowCreate] = useState(false);
-  const organizations = useQuery({
-    queryKey: ["underwriting", subject, "organizations"],
-    queryFn: underwritingApi.organizations,
-  });
+  const organizations = useQuery({ ...getOrganizations({ subject }) });
   const selected = organizations.data?.find((row) => row.id === organizationId);
   const applications = useQuery({
-    queryKey: ["underwriting", subject, organizationId, "applications", after],
-    queryFn: () => underwritingApi.applications(organizationId!, after),
+    ...getApplications({
+      subject,
+      organizationId: organizationId,
+      after: after,
+    }),
     enabled: Boolean(selected),
   });
   const workspace = useQuery({
-    queryKey: ["underwriting", subject, organizationId, applicationId],
-    queryFn: () => underwritingApi.application(organizationId!, applicationId!),
+    ...getApplication({
+      subject,
+      organizationId: organizationId,
+      id: applicationId,
+    }),
     enabled: Boolean(selected && applicationId),
   });
   const organization = useMutation({
-    mutationFn: underwritingApi.createOrganization,
+    mutationFn: createOrganization,
     onSuccess: async (row) => {
       await client.invalidateQueries({
-        queryKey: ["underwriting", subject, "organizations"],
+        queryKey: [QueryKey.UNDERWRITING, subject, QueryKey.ORGANIZATIONS],
       });
       setOrganizationId(row.id);
       setApplicationId(undefined);
@@ -100,7 +111,7 @@ export const UnderwritingWorkspace = ({ subject }: { subject: string }) => {
           )}
           <Form
             layout="vertical"
-            onFinish={(values) => organization.mutate(values.name)}
+            onFinish={(values) => organization.mutate({ name: values.name })}
           >
             <Form.Item
               label="Organization name"
@@ -222,10 +233,10 @@ export const UnderwritingWorkspace = ({ subject }: { subject: string }) => {
                   setApplicationId(id);
                   void client.invalidateQueries({
                     queryKey: [
-                      "underwriting",
+                      QueryKey.UNDERWRITING,
                       subject,
                       organizationId,
-                      "applications",
+                      QueryKey.APPLICATIONS,
                     ],
                   });
                 }}

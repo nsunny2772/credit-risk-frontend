@@ -16,7 +16,8 @@ import {
   Typography,
 } from "antd";
 
-import api, {
+import {
+  creditWorkbenchService,
   workbenchError,
   workbenchPreview,
 } from "@src/services/credit-workbench.service";
@@ -29,6 +30,17 @@ import type {
   MetricInput,
 } from "@src/types/credit-workbench.types";
 import type { VerificationValues } from "@src/types/financial-verification.types";
+import { QueryKey } from "@src/constants/queryKeys";
+import type { Selection } from "@src/types/credit-workbench.types";
+
+const {
+  getDocuments,
+  getBorrowerExtractions,
+  getStatementSource,
+  calculate,
+  startBorrowerExtraction,
+  getDocumentDownload,
+} = creditWorkbenchService();
 
 const FinancialVerification = ({ applicationId }: ApplicationSelection) => {
   const cache = useQueryClient();
@@ -36,49 +48,24 @@ const FinancialVerification = ({ applicationId }: ApplicationSelection) => {
   const [extractionId, setExtractionId] = useState<string>();
   const [pageNumber, setPageNumber] = useState<number>();
   const [form] = Form.useForm<VerificationValues>();
-  const documents = useQuery({
-    queryKey: ["cw", "evidence", applicationId],
-    queryFn: () => api.documents({ type: "borrower", applicationId }),
-    enabled: !workbenchPreview,
-  });
+  const documents = useQuery(getDocuments({ type: "borrower", applicationId }));
   const selectedDocument = documents.data?.attachments.find(
     (document) => document.id === documentId,
   );
   const extractions = useQuery({
-    queryKey: ["cw", "borrower-extractions", documentId],
-    queryFn: () => {
-      if (!documentId) throw new Error("Select a statement");
-      return api.borrowerExtractions({ id: documentId });
-    },
+    ...getBorrowerExtractions({ id: documentId }),
     enabled: !workbenchPreview && Boolean(documentId),
-    refetchInterval: (query) =>
-      query.state.data?.some((record) =>
-        ["PENDING", "PROCESSING"].includes(record.status),
-      )
-        ? 3000
-        : false,
   });
   const extraction = extractions.data?.find(
     (record) => record.id === (extractionId ?? extractions.data?.[0]?.id),
   );
   const artifact = extraction?.normalized;
   const source = useQuery({
-    queryKey: [
-      "cw",
-      "statement-source",
-      documentId,
-      extraction?.id,
-      artifact?.expiresAt,
-    ],
-    queryFn: () => {
-      if (!selectedDocument || !artifact)
-        throw new Error("No processed statement source is available");
-      return api.statementSource({
-        documentId: selectedDocument.id,
-        sourceSha256: selectedDocument.sha256,
-        artifact,
-      });
-    },
+    ...getStatementSource({
+      documentId: selectedDocument?.id,
+      sourceSha256: selectedDocument?.sha256,
+      artifact: artifact ?? undefined,
+    }),
     enabled: !workbenchPreview && Boolean(selectedDocument && artifact),
   });
   const page = source.data?.pages.find(
@@ -88,23 +75,28 @@ const FinancialVerification = ({ applicationId }: ApplicationSelection) => {
   const choices = financialSourceChoices({ page });
   const choiceById = new Map(choices.map((choice) => [choice.id, choice]));
   const save = useMutation({
-    mutationFn: api.calculate,
+    mutationFn: calculate,
     onSuccess: async () => {
       await cache.invalidateQueries({
-        queryKey: ["cw", "metrics", applicationId],
+        queryKey: [QueryKey.WORKBENCH, QueryKey.METRICS, applicationId],
       });
     },
   });
   const processStatement = useMutation({
-    mutationFn: api.startBorrowerExtraction,
+    mutationFn: startBorrowerExtraction,
     onSuccess: async () => {
       await cache.invalidateQueries({
-        queryKey: ["cw", "borrower-extractions", documentId],
+        queryKey: [
+          QueryKey.WORKBENCH,
+          QueryKey.BORROWER_EXTRACTIONS,
+          documentId,
+        ],
       });
     },
   });
   const download = useMutation({
-    mutationFn: api.documentDownload,
+    mutationFn: (input: Selection) =>
+      cache.fetchQuery(getDocumentDownload(input)),
     onSuccess: openWorkbenchDownload,
   });
   const submit = (values: VerificationValues) => {

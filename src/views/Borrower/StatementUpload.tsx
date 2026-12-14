@@ -1,3 +1,4 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import {
   Alert,
@@ -11,13 +12,13 @@ import {
   Typography,
 } from "antd";
 
-import {
-  useStatementDocuments,
-  useUploadStatement,
-} from "@src/services/statement-document.service";
+import { statementDocumentService } from "@src/services/statement-document.service";
 import { StatementImage } from "./StatementImage";
 import { StatementReview } from "./StatementReview";
 import { formatDateTime } from "@src/shared/utils/format";
+
+const { getStatementDocuments, uploadStatementOptions } =
+  statementDocumentService();
 
 export const StatementUpload = ({
   caseId,
@@ -28,6 +29,8 @@ export const StatementUpload = ({
   requestId: string;
   readOnly?: boolean;
 }) => {
+  const queryClient = useQueryClient();
+
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<{
     file: File;
@@ -35,8 +38,14 @@ export const StatementUpload = ({
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [documentId, setDocumentId] = useState<string | null>(null);
-  const documents = useStatementDocuments(caseId, requestId, open);
-  const upload = useUploadStatement();
+  const documents = useQuery(
+    getStatementDocuments({
+      caseId: caseId,
+      requestId: requestId,
+      enabled: open,
+    }),
+  );
+  const upload = useMutation(uploadStatementOptions({ queryClient }));
   const input = useRef<HTMLInputElement>(null);
   const choose = (file: File | undefined) => {
     setSelected(null);

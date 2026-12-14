@@ -11,6 +11,7 @@ import type {
 } from "@src/models/investigation.model";
 import { savedAssessment } from "@src/tests/assessment.fixture";
 import { InvestigationPanel } from "./InvestigationPanel";
+import { QueryKey } from "@src/constants/queryKeys";
 
 const data: BorrowerWorkspace = {
   ...savedAssessment.inputs,
@@ -120,7 +121,7 @@ it("starts both cards, shows partial results and retries only the failed agent",
   };
   await act(async () => {
     await client.invalidateQueries({
-      queryKey: ["investigation", "C-2084", "run-1"],
+      queryKey: [QueryKey.INVESTIGATION, "C-2084", "run-1"],
     });
   });
   expect(

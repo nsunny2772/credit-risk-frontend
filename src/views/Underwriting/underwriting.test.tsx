@@ -3,8 +3,39 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { underwritingApi } from "@src/services/underwriting.service";
 import { UnderwritingWorkspace } from "@src/views/Underwriting";
+
+const underwritingApi = vi.hoisted(() => ({
+  getOrganizations: vi.fn(),
+  getApplications: vi.fn(),
+  getApplication: vi.fn(),
+  createOrganization: vi.fn(),
+  createApplication: vi.fn(),
+}));
+vi.mock("@src/services/underwriting.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@src/services/underwriting.service")>();
+  const real = actual.underwritingService();
+  return {
+    ...actual,
+    underwritingService: () => ({ ...real, ...underwritingApi }),
+  };
+});
+const mockServiceQuery = (
+  method: ReturnType<typeof vi.fn>,
+  result: unknown,
+  key: string,
+  fail = false,
+) => {
+  const fetch = fail
+    ? vi.fn().mockRejectedValue(result)
+    : vi.fn().mockResolvedValue(result);
+  method.mockImplementation((params: unknown) => ({
+    queryKey: ["service-fixture", key, params],
+    queryFn: () => fetch(params),
+  }));
+  return fetch;
+};
 
 const show = () =>
   render(
@@ -23,12 +54,17 @@ const show = () =>
   );
 afterEach(() => vi.restoreAllMocks());
 it("does not fetch applications before an organization is selected", async () => {
-  vi.spyOn(underwritingApi, "organizations").mockResolvedValue([
-    { id: "a", name: "Bank A", role: "viewer" },
-  ]);
-  const applications = vi
-    .spyOn(underwritingApi, "applications")
-    .mockResolvedValue({ applications: [], nextCursor: null });
+  mockServiceQuery(
+    underwritingApi.getOrganizations,
+    [{ id: "a", name: "Bank A", role: "viewer" }],
+    "getOrganizations",
+    false,
+  );
+  const applications = mockServiceQuery(
+    underwritingApi.getApplications,
+    { applications: [], nextCursor: null },
+    "getApplications",
+  );
   show();
   expect(
     await screen.findByText("Select an organization to view its applications"),
@@ -36,7 +72,12 @@ it("does not fetch applications before an organization is selected", async () =>
   expect(applications).not.toHaveBeenCalled();
 });
 it("shows organization onboarding without inventing sample applications", async () => {
-  vi.spyOn(underwritingApi, "organizations").mockResolvedValue([]);
+  mockServiceQuery(
+    underwritingApi.getOrganizations,
+    [],
+    "getOrganizations",
+    false,
+  );
   show();
   expect(
     await screen.findByRole("button", { name: "Create organization" }),
@@ -44,9 +85,12 @@ it("shows organization onboarding without inventing sample applications", async 
   expect(screen.queryByText("B-2084")).not.toBeInTheDocument();
 });
 it("shows four planned investigations and an unconfigured score instead of a lending recommendation", async () => {
-  vi.spyOn(underwritingApi, "organizations").mockResolvedValue([
-    { id: "a", name: "Bank A", role: "viewer" },
-  ]);
+  mockServiceQuery(
+    underwritingApi.getOrganizations,
+    [{ id: "a", name: "Bank A", role: "viewer" }],
+    "getOrganizations",
+    false,
+  );
   const application = {
     id: "loan-a",
     organizationId: "a",
@@ -60,40 +104,54 @@ it("shows four planned investigations and an unconfigured score instead of a len
     status: "draft",
     createdAt: "2026-12-08T10:00:00Z",
   };
-  vi.spyOn(underwritingApi, "applications").mockResolvedValue({
-    applications: [application],
-    nextCursor: null,
-  });
-  vi.spyOn(underwritingApi, "application").mockResolvedValue({
-    application,
-    score: {
-      status: "not_configured",
-      value: null,
-      reason: "No approved organization scoring methodology",
+  mockServiceQuery(
+    underwritingApi.getApplications,
+    {
+      applications: [application],
+      nextCursor: null,
     },
-    eligibility: { status: "not_evaluated", recommendation: null },
-    agents: [
-      { id: "cash_flow", name: "Cash Flow Analysis", status: "not_configured" },
-      {
-        id: "credit_history",
-        name: "Credit History Analysis",
+    "getApplications",
+    false,
+  );
+  mockServiceQuery(
+    underwritingApi.getApplication,
+    {
+      application,
+      score: {
         status: "not_configured",
+        value: null,
+        reason: "No approved organization scoring methodology",
       },
-      {
-        id: "debt_capacity",
-        name: "Debt and Repayment Capacity",
-        status: "not_configured",
-      },
-      {
-        id: "policy_compliance",
-        name: "Policy Compliance",
-        status: "not_configured",
-      },
-    ],
-    limitations: [
-      "Financial documents and verified metrics are required before assessment",
-    ],
-  });
+      eligibility: { status: "not_evaluated", recommendation: null },
+      agents: [
+        {
+          id: "cash_flow",
+          name: "Cash Flow Analysis",
+          status: "not_configured",
+        },
+        {
+          id: "credit_history",
+          name: "Credit History Analysis",
+          status: "not_configured",
+        },
+        {
+          id: "debt_capacity",
+          name: "Debt and Repayment Capacity",
+          status: "not_configured",
+        },
+        {
+          id: "policy_compliance",
+          name: "Policy Compliance",
+          status: "not_configured",
+        },
+      ],
+      limitations: [
+        "Financial documents and verified metrics are required before assessment",
+      ],
+    },
+    "getApplication",
+    false,
+  );
   show();
   await userEvent.click(
     await screen.findByRole("combobox", { name: "Organization" }),
@@ -108,6 +166,8 @@ it("shows four planned investigations and an unconfigured score instead of a len
     screen.queryByRole("button", { name: "New application" }),
   ).not.toBeInTheDocument();
   await waitFor(() =>
-    expect(underwritingApi.application).toHaveBeenCalledWith("a", "loan-a"),
+    expect(underwritingApi.getApplication).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: "a", id: "loan-a" }),
+    ),
   );
 });

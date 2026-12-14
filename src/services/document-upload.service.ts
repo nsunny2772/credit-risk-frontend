@@ -1,75 +1,86 @@
-import { underwritingHttp } from "@src/services/underwriting.service";
+import { queryOptions } from "@tanstack/react-query";
 
-export interface UploadedDocument {
-  id: string;
-  kind: "policy" | "borrower";
-  applicationId: string | null;
-  documentType: string;
-  title: string;
-  policyKey: string | null;
-  policyVersion: string | null;
-  productCode: string | null;
-  fileName: string;
-  mediaType: string;
-  byteSize: number;
-  sha256: string;
-  status: "awaiting_upload" | "stored";
-  createdAt: string;
-  storedAt: string | null;
-  processingStatus: "not_started";
-}
-export interface NewDocument {
-  kind: "policy" | "borrower";
-  applicationId?: string;
-  documentType: string;
-  title: string;
-  policyKey?: string;
-  policyVersion?: string;
-  productCode?: string;
-  fileName: string;
-  mediaType: string;
-  byteSize: number;
-  sha256: string;
-}
-export const documentApi = {
-  capabilities: async (organizationId: string) =>
-    (
-      await underwritingHttp.get<{
-        storage: "configured" | "not_configured";
-        maxBytes: number;
-        policyFormats: string[];
-        borrowerFormats: string[];
-      }>(`/organizations/${organizationId}/documents/capabilities`)
-    ).data,
-  list: async (
-    organizationId: string,
-    kind: string,
-    applicationId?: string,
-    after?: string,
-  ) =>
-    (
-      await underwritingHttp.get<{
-        documents: UploadedDocument[];
-        nextCursor: string | null;
-      }>(`/organizations/${organizationId}/documents`, {
-        params: { kind, applicationId, after },
-      })
-    ).data,
-  reserve: async (organizationId: string, input: NewDocument, key: string) =>
-    (
+import { underwritingHttp } from "@src/interceptor/interceptor";
+import { QueryKey } from "@src/constants/queryKeys";
+import type {
+  UploadedDocument,
+  LegacyOrganizationSelection,
+  LegacyDocumentsQueryParams,
+  LegacyDocumentReservation,
+  LegacyDocumentUpload,
+  LegacyDocumentSelection,
+} from "@src/types/legacy-services.types";
+
+export const documentUploadService = () => {
+  const getCapabilities = (params: LegacyOrganizationSelection = {}) => {
+    const { subject, organizationId } = params;
+    return queryOptions({
+      retry: false,
+      queryKey: [
+        QueryKey.UNDERWRITING,
+        subject,
+        organizationId,
+        QueryKey.DOCUMENT_CAPABILITIES,
+      ],
+      enabled: Boolean(organizationId),
+      queryFn: async () => {
+        if (!organizationId)
+          throw new Error("Select the required document or organization");
+        const result = (
+          await underwritingHttp.get<{
+            storage: "configured" | "not_configured";
+            maxBytes: number;
+            policyFormats: string[];
+            borrowerFormats: string[];
+          }>(`/organizations/${organizationId}/documents/capabilities`)
+        ).data;
+        return result;
+      },
+    });
+  };
+  const getDocuments = (params: LegacyDocumentsQueryParams = {}) => {
+    const { subject, organizationId, kind, applicationId, after } = params;
+    return queryOptions({
+      retry: false,
+      queryKey: [
+        QueryKey.UNDERWRITING,
+        subject,
+        organizationId,
+        QueryKey.DOCUMENTS,
+        kind,
+        applicationId,
+        after,
+      ],
+      enabled: Boolean(organizationId) && Boolean(kind),
+      queryFn: async () => {
+        if (!organizationId || !kind)
+          throw new Error("Select the required document or organization");
+        const result = (
+          await underwritingHttp.get<{
+            documents: UploadedDocument[];
+            nextCursor: string | null;
+          }>(`/organizations/${organizationId}/documents`, {
+            params: { kind, applicationId, after },
+          })
+        ).data;
+        return result;
+      },
+    });
+  };
+  const reserveDocument = async (params: LegacyDocumentReservation) => {
+    const { organizationId, input, requestKey: key } = params;
+    const result = (
       await underwritingHttp.post<UploadedDocument>(
         `/organizations/${organizationId}/documents`,
         input,
         { headers: { "Idempotency-Key": key } },
       )
-    ).data,
-  upload: async (
-    organizationId: string,
-    id: string,
-    file: File,
-    onProgress: (progress: number) => void,
-  ) =>
-    (
+    ).data;
+    return result;
+  };
+  const uploadDocument = async (params: LegacyDocumentUpload) => {
+    const { organizationId, id, file, onProgress } = params;
+    const result = (
       await underwritingHttp.put<UploadedDocument>(
         `/organizations/${organizationId}/documents/${id}/content`,
         file,
@@ -84,41 +95,42 @@ export const documentApi = {
           },
         },
       )
-    ).data,
-  download: async (organizationId: string, id: string) =>
-    (
-      await underwritingHttp.get<{ url: string; expiresAt: string }>(
-        `/organizations/${organizationId}/documents/${id}/download`,
-      )
-    ).data,
-};
-export const documentFileMetadata = async (
-  file: File,
-  kind: "policy" | "borrower",
-) => {
-  if (file.size < 1 || file.size > 20 * 1024 * 1024)
-    throw new Error("Choose a nonempty file no larger than 20 MB");
-  const extension = file.name.split(".").at(-1)?.toLowerCase();
-  const types: Record<string, string> = {
-    pdf: "application/pdf",
-    png: "image/png",
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    csv: "text/csv",
+    ).data;
+    return result;
   };
-  const mediaType = types[extension ?? ""];
-  if (!mediaType || (kind === "policy" && mediaType !== "application/pdf"))
-    throw new Error(
-      kind === "policy"
-        ? "Choose a PDF policy document"
-        : "Choose a PDF, PNG, JPEG or CSV document",
-    );
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    await file.arrayBuffer(),
-  );
-  const sha256 = Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-  return { fileName: file.name, mediaType, byteSize: file.size, sha256 };
+  const getDocumentDownload = (params: Partial<LegacyDocumentSelection> = {}) =>
+    queryOptions({
+      queryKey: [
+        QueryKey.UNDERWRITING,
+        QueryKey.DOCUMENT_DOWNLOAD,
+        params.organizationId,
+        params.id,
+      ],
+      retry: false,
+      gcTime: 0,
+      staleTime: 0,
+      queryFn: async () => {
+        const { organizationId, id } = params;
+        if (!organizationId || !id)
+          throw new Error("Select a document to download");
+        const result = (
+          await underwritingHttp.get<{ url: string; expiresAt: string }>(
+            `/organizations/${organizationId}/documents/${id}/download`,
+          )
+        ).data;
+        return result;
+      },
+    });
+
+  return {
+    getCapabilities,
+    getDocuments,
+    reserveDocument,
+    uploadDocument,
+    getDocumentDownload,
+  };
 };
+export type {
+  UploadedDocument,
+  NewDocument,
+} from "@src/types/legacy-services.types";

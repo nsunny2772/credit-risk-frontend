@@ -1,12 +1,15 @@
+import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Card, Table, Tag, Typography } from "antd";
 import { Link } from "react-router-dom";
 
-import { usePortfolio } from "@src/services/workbench.service";
+import { workbenchService } from "@src/services/workbench.service";
 import { checkLabels } from "@src/shared/utils/assessment";
 import { formatDate, formatMoney } from "@src/shared/utils/format";
 
+const { getPortfolio } = workbenchService();
+
 export const Portfolio = () => {
-  const query = usePortfolio();
+  const query = useQuery(getPortfolio());
   return (
     <section>
       <Typography.Text type="secondary">PORTFOLIO</Typography.Text>

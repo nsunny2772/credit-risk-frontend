@@ -1,5 +1,13 @@
+import { queryOptions } from "@tanstack/react-query";
 import axios, { type AxiosRequestConfig } from "axios";
 
+import {
+  POLICY_PROCESSING_ACTIVE,
+  POLICY_REFRESH_INTERVAL_MS,
+  POLICY_REFRESH_LIMIT,
+} from "@src/constants/workbench.constants";
+import { QueryKey } from "@src/constants/queryKeys";
+import { http, storageHttp } from "@src/interceptor/interceptor";
 import type { PolicyDetails } from "@src/types/policy-governance.types";
 import type {
   PolicyMetadataResponse,
@@ -14,7 +22,6 @@ import { statementSourceSchema } from "@src/models/statement-source.model";
 import type {
   BorrowerExtraction,
   StatementSourceInput,
-  StatementSource,
 } from "@src/types/financial-verification.types";
 import type {
   ExtractionPage,
@@ -58,10 +65,6 @@ const workspaceId = (import.meta.env.VITE_WORKSPACE_ID ?? "").trim();
 export const workbenchPreview =
   import.meta.env.VITE_WORKBENCH_PREVIEW === "true";
 let workspace: Promise<string> | undefined;
-const http = axios.create({
-  baseURL: `${import.meta.env.VITE_API_BASE_URL || ""}/api/underwriting`,
-  timeout: 20000,
-});
 const root = async () => {
   if (workbenchPreview) throw new Error("Preview mode does not save changes");
   let id = workspaceId;
@@ -92,24 +95,44 @@ const root = async () => {
   return `/organizations/${encodeURIComponent(id)}`;
 };
 const request = async <T>(options: AxiosRequestConfig) => {
-  const response = await http.request<T>(options);
+  const response = await http.request<T>({
+    ...options,
+    timeout: 20000,
+    url: `/api/underwriting${options.url}`,
+  });
   return response.data;
 };
-const appPath = async ({ applicationId }: ApplicationSelection) =>
-  `${await root()}/applications/${encodeURIComponent(applicationId)}`;
-const assessmentPath = async (input: AssessmentSelection) =>
-  `${await appPath(input)}/assessments/${encodeURIComponent(input.assessmentId)}`;
+const appPath = async ({ applicationId }: ApplicationSelection) => {
+  const response = `${await root()}/applications/${encodeURIComponent(applicationId)}`;
+  return response;
+};
+const assessmentPath = async (input: AssessmentSelection) => {
+  const response = `${await appPath(input)}/assessments/${encodeURIComponent(input.assessmentId)}`;
+  return response;
+};
 const keyHeaders = ({ requestKey }: RequestIdentity) => ({
   "Idempotency-Key": requestKey,
 });
-const createWorkbenchService = () => {
-  const applications = async ({ after }: CursorInput = {}) => {
-    const result = await request<{
-      applications: ApplicationRecord[];
-      nextCursor: string | null;
-    }>({ url: `${await root()}/applications`, params: { after } });
-    return result;
-  };
+export const creditWorkbenchService = () => {
+  const getApplications = (params: Partial<CursorInput> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [QueryKey.WORKBENCH, QueryKey.APPLICATIONS, params.after],
+      enabled: !workbenchPreview,
+      queryFn: async ({ signal }) => {
+        const { after } = params;
+
+        const result = await request<{
+          applications: ApplicationRecord[];
+          nextCursor: string | null;
+        }>({
+          signal,
+          url: `${await root()}/applications`,
+          params: { after },
+        });
+        return result;
+      },
+    });
   const createApplication = async ({
     input,
     requestKey,
@@ -122,27 +145,92 @@ const createWorkbenchService = () => {
     });
     return result;
   };
-  const application = async ({ applicationId }: ApplicationSelection) => {
-    const result = await request<{ application: ApplicationRecord }>({
-      url: await appPath({ applicationId }),
+  const getApplication = (params: Partial<ApplicationSelection> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [
+        QueryKey.WORKBENCH,
+        QueryKey.APPLICATION,
+        params.applicationId,
+      ],
+      enabled: !workbenchPreview && Boolean(params.applicationId),
+      queryFn: async ({ signal }) => {
+        const { applicationId } = params;
+        if (!applicationId)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+
+        const result = await request<{ application: ApplicationRecord }>({
+          signal,
+          url: await appPath({ applicationId }),
+        });
+        return result.application;
+      },
     });
-    return result.application;
-  };
-  const documents = async (input: DocumentListInput) => {
-    const result = await request<{
-      attachments: DocumentRecord[];
-      nextCursor: string | null;
-    }>({ url: `${await root()}/documents`, params: input });
-    return result;
-  };
-  const capabilities = async () => {
-    const result = await request<{
-      storage: string;
-      maxBytes: number;
-      borrowerFormats: string[];
-    }>({ url: `${await root()}/documents/capabilities` });
-    return result;
-  };
+  const getDocuments = (params: Partial<DocumentListInput> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey:
+        params.type === "policy"
+          ? [QueryKey.WORKBENCH, QueryKey.POLICIES, params.after]
+          : [
+              QueryKey.WORKBENCH,
+              QueryKey.EVIDENCE,
+              params.applicationId,
+              params.after,
+            ],
+      enabled: !workbenchPreview && Boolean(params.type),
+      queryFn: async ({ signal }) => {
+        const { type } = params;
+        if (!type)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+        const input = { ...params, type };
+
+        const result = await request<{
+          attachments: DocumentRecord[];
+          nextCursor: string | null;
+        }>({
+          signal,
+          url: `${await root()}/documents`,
+          params: input,
+        });
+        return result;
+      },
+      refetchInterval: (query) =>
+        params.type === "policy" &&
+        !query.state.error &&
+        query.state.dataUpdateCount < POLICY_REFRESH_LIMIT &&
+        query.state.data?.attachments.some(
+          (row) =>
+            POLICY_PROCESSING_ACTIVE.includes(row.processingStatus) ||
+            (row.uploadFirst &&
+              ["PENDING", "PROCESSING"].includes(
+                row.metadataStatus ?? "PENDING",
+              )),
+        )
+          ? POLICY_REFRESH_INTERVAL_MS
+          : false,
+    });
+  const getCapabilities = () =>
+    queryOptions({
+      retry: false,
+      queryKey: [QueryKey.WORKBENCH, QueryKey.CAPABILITIES],
+      enabled: !workbenchPreview,
+      queryFn: async ({ signal }) => {
+        const result = await request<{
+          storage: string;
+          maxBytes: number;
+          borrowerFormats: string[];
+        }>({
+          signal,
+          url: `${await root()}/documents/capabilities`,
+        });
+        return result;
+      },
+    });
   const uploadPolicy = async ({
     file,
     requestKey,
@@ -180,7 +268,7 @@ const createWorkbenchService = () => {
     });
     let completed = document;
     if (document.upload) {
-      await axios.put(document.upload.url, file, {
+      await storageHttp.put(document.upload.url, file, {
         headers: document.upload.headers,
         timeout: 120000,
         onUploadProgress: (event) => {
@@ -203,12 +291,31 @@ const createWorkbenchService = () => {
     });
     return result;
   };
-  const policyMetadata = async ({ id }: Selection) => {
-    const result = await request<PolicyMetadataResponse>({
-      url: `${await root()}/documents/${encodeURIComponent(id)}/metadata`,
+  const getPolicyMetadata = (params: Partial<Selection> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [QueryKey.WORKBENCH, QueryKey.METADATA, params.id],
+      enabled: !workbenchPreview && Boolean(params.id),
+      queryFn: async ({ signal }) => {
+        const { id } = params;
+        if (!id)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+
+        const result = await request<PolicyMetadataResponse>({
+          signal,
+          url: `${await root()}/documents/${encodeURIComponent(id)}/metadata`,
+        });
+        return result;
+      },
+      refetchInterval: (query) =>
+        query.state.dataUpdateCount < 120 &&
+        (!query.state.data?.metadata ||
+          ["PENDING", "PROCESSING"].includes(query.state.data.metadata.status))
+          ? 5000
+          : false,
     });
-    return result;
-  };
   const retryPolicyIndexing = async ({
     id,
     chunkRunId,
@@ -249,45 +356,125 @@ const createWorkbenchService = () => {
     });
     return result;
   };
-  const documentDownload = async ({ id }: Selection) => {
-    const result = await request<Download>({
-      url: `${await root()}/documents/${encodeURIComponent(id)}/download`,
+  const getDocumentDownload = (params: Partial<Selection> = {}) =>
+    queryOptions({
+      queryKey: [QueryKey.WORKBENCH, QueryKey.DOCUMENT_DOWNLOAD, params.id],
+      retry: false,
+      gcTime: 0,
+      staleTime: 0,
+      enabled: !workbenchPreview && Boolean(params.id),
+      queryFn: async ({ signal }) => {
+        const { id } = params;
+        if (!id) throw new Error("Select the document to download");
+        const result = await request<Download>({
+          signal,
+          url: `${await root()}/documents/${encodeURIComponent(id)}/download`,
+        });
+        return result;
+      },
     });
-    return result;
-  };
-  const documentPreview = async ({ id }: Selection) => {
-    const result = await request<Download>({
-      url: `${await root()}/documents/${encodeURIComponent(id)}/download`,
-      params: { view: "inline" },
+  const getDocumentPreview = (params: Partial<Selection> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [QueryKey.WORKBENCH, QueryKey.POLICY_PDF, params.id],
+      enabled: !workbenchPreview && Boolean(params.id),
+      queryFn: async ({ signal }) => {
+        const { id } = params;
+        if (!id)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+
+        const result = await request<Download>({
+          signal,
+          url: `${await root()}/documents/${encodeURIComponent(id)}/download`,
+          params: { view: "inline" },
+        });
+        return result;
+      },
+      staleTime: 30000,
+      gcTime: 60000,
     });
-    return result;
-  };
-  const extraction = async ({ id, page = 1 }: PolicyExtractionSelection) => {
-    const result = await request<ExtractionPage>({
-      url: `${await root()}/documents/${encodeURIComponent(id)}/extraction`,
-      params: { page },
+  const getExtraction = (params: Partial<PolicyExtractionSelection> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [
+        QueryKey.WORKBENCH,
+        QueryKey.EXTRACTION,
+        params.id,
+        params.page ?? 1,
+      ],
+      enabled: !workbenchPreview && Boolean(params.id),
+      queryFn: async ({ signal }) => {
+        const { id, page = 1 } = params;
+        if (!id)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+
+        const result = await request<ExtractionPage>({
+          signal,
+          url: `${await root()}/documents/${encodeURIComponent(id)}/extraction`,
+          params: { page },
+        });
+        return result;
+      },
     });
-    return result;
-  };
-  const embeddings = async ({ id }: Selection) => {
-    const result = await request<{
-      runs: {
-        id: string;
-        chunkRunId?: string;
-        status: string;
-        errorCode: string | null;
-      }[];
-    }>({
-      url: `${await root()}/documents/${encodeURIComponent(id)}/embeddings`,
+  const getEmbeddings = (params: Partial<Selection> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [QueryKey.WORKBENCH, QueryKey.POLICY_EMBEDDINGS, params.id],
+      enabled: !workbenchPreview && Boolean(params.id),
+      queryFn: async ({ signal }) => {
+        const { id } = params;
+        if (!id)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+
+        const result = await request<{
+          runs: {
+            id: string;
+            chunkRunId?: string;
+            status: string;
+            errorCode: string | null;
+          }[];
+        }>({
+          signal,
+          url: `${await root()}/documents/${encodeURIComponent(id)}/embeddings`,
+        });
+        return result;
+      },
+      refetchInterval: (query) =>
+        !query.state.error &&
+        query.state.dataUpdateCount < POLICY_REFRESH_LIMIT &&
+        (!query.state.data?.runs.length ||
+          query.state.data.runs.some((run) =>
+            ["PENDING", "EMBEDDING"].includes(run.status),
+          ))
+          ? POLICY_REFRESH_INTERVAL_MS
+          : false,
     });
-    return result;
-  };
-  const metrics = async (input: ApplicationSelection) => {
-    const result = await request<{ runs: MetricRun[] }>({
-      url: `${await appPath(input)}/metrics`,
+  const getMetrics = (params: Partial<ApplicationSelection> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [QueryKey.WORKBENCH, QueryKey.METRICS, params.applicationId],
+      enabled: !workbenchPreview && Boolean(params.applicationId),
+      queryFn: async ({ signal }) => {
+        const { applicationId } = params;
+        if (!applicationId)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+        const input = { ...params, applicationId };
+
+        const result = await request<{ runs: MetricRun[] }>({
+          signal,
+          url: `${await appPath(input)}/metrics`,
+        });
+        return result.runs;
+      },
     });
-    return result.runs;
-  };
   const startBorrowerExtraction = async ({ id }: Selection) => {
     const result = await request<{ accepted: boolean; runId: string }>({
       method: "POST",
@@ -296,47 +483,88 @@ const createWorkbenchService = () => {
     });
     return result;
   };
-  const borrowerExtractions = async ({ id }: Selection) => {
-    const result = await request<{ extractions: BorrowerExtraction[] }>({
-      url: `${await root()}/documents/${encodeURIComponent(id)}/borrower-extraction`,
+  const getBorrowerExtractions = (params: Partial<Selection> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [QueryKey.WORKBENCH, QueryKey.BORROWER_EXTRACTIONS, params.id],
+      enabled: !workbenchPreview && Boolean(params.id),
+      queryFn: async ({ signal }) => {
+        const { id } = params;
+        if (!id)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+
+        const result = await request<{ extractions: BorrowerExtraction[] }>({
+          signal,
+          url: `${await root()}/documents/${encodeURIComponent(id)}/borrower-extraction`,
+        });
+        return result.extractions;
+      },
+      refetchInterval: (query) =>
+        query.state.data?.some((record) =>
+          ["PENDING", "PROCESSING"].includes(record.status),
+        )
+          ? 3000
+          : false,
     });
-    return result.extractions;
-  };
-  const statementSource = async ({
-    documentId,
-    sourceSha256,
-    artifact,
-  }: StatementSourceInput): Promise<StatementSource> => {
-    const address = new URL(artifact.url);
-    if (!["http:", "https:"].includes(address.protocol))
-      throw new Error("Invalid source download address");
-    const response = await axios.get<ArrayBuffer>(address.href, {
-      responseType: "arraybuffer",
-      timeout: 30000,
+  const getStatementSource = (params: Partial<StatementSourceInput> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [
+        QueryKey.WORKBENCH,
+        QueryKey.STATEMENT_SOURCE,
+        params.documentId,
+        params.sourceSha256,
+        params.artifact?.sha256,
+        params.artifact?.expiresAt,
+      ],
+      enabled:
+        !workbenchPreview &&
+        Boolean(params.documentId) &&
+        Boolean(params.sourceSha256) &&
+        Boolean(params.artifact),
+      queryFn: async ({ signal }) => {
+        const { documentId, sourceSha256, artifact } = params;
+        if (!documentId || !sourceSha256 || !artifact)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+
+        const address = new URL(artifact.url);
+        if (!["http:", "https:"].includes(address.protocol))
+          throw new Error("Invalid source download address");
+        const response = await storageHttp.get<ArrayBuffer>(address.href, {
+          responseType: "arraybuffer",
+          timeout: 30000,
+          signal,
+        });
+        if (response.data.byteLength > 10000000)
+          throw new Error("The source exceeds the supported size");
+        const digest = await crypto.subtle.digest("SHA-256", response.data);
+        const hash = Array.from(new Uint8Array(digest), (byte) =>
+          byte.toString(16).padStart(2, "0"),
+        ).join("");
+        if (hash !== artifact.sha256)
+          throw new Error(
+            "The source checksum does not match; reload the evidence",
+          );
+        const body: unknown = JSON.parse(
+          new TextDecoder().decode(response.data),
+        );
+        if (!body || typeof body !== "object" || !("document" in body))
+          throw new Error("The statement source is unavailable");
+        const source = await statementSourceSchema.validate(body.document, {
+          strict: true,
+        });
+        if (
+          source.documentId !== documentId ||
+          source.sourceSha256 !== sourceSha256
+        )
+          throw new Error("The statement does not match the selected document");
+        return source;
+      },
     });
-    if (response.data.byteLength > 10000000)
-      throw new Error("The source exceeds the supported size");
-    const digest = await crypto.subtle.digest("SHA-256", response.data);
-    const hash = Array.from(new Uint8Array(digest), (byte) =>
-      byte.toString(16).padStart(2, "0"),
-    ).join("");
-    if (hash !== artifact.sha256)
-      throw new Error(
-        "The source checksum does not match; reload the evidence",
-      );
-    const body: unknown = JSON.parse(new TextDecoder().decode(response.data));
-    if (!body || typeof body !== "object" || !("document" in body))
-      throw new Error("The statement source is unavailable");
-    const source = await statementSourceSchema.validate(body.document, {
-      strict: true,
-    });
-    if (
-      source.documentId !== documentId ||
-      source.sourceSha256 !== sourceSha256
-    )
-      throw new Error("The statement does not match the selected document");
-    return source;
-  };
   const calculate = async (input: MetricCalculationSelection) => {
     const result = await request<MetricCalculationResult>({
       method: "POST",
@@ -345,35 +573,101 @@ const createWorkbenchService = () => {
     });
     return result;
   };
-  const assessmentDetail = async (input: AssessmentSelection) => {
-    const result = await request<AssessmentRecord>({
-      url: await assessmentPath(input),
-    });
-    return result;
-  };
-  const queueActivity = async ({ state }: QueueStateInput) => {
-    const result = await request<QueueActivity>({
-      url: `${await root()}/operations/jobs`,
-      params: { state },
-    });
-    return result;
-  };
-  const dependencyStatus = async () => {
-    const response = await axios.get<DependencyStatus>(
-      `${import.meta.env.VITE_API_BASE_URL || ""}/health/dependencies`,
-      {
-        timeout: 15000,
-        validateStatus: (status) => status === 200 || status === 503,
+  const getAssessmentDetail = (params: Partial<AssessmentSelection> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [
+        QueryKey.WORKBENCH,
+        QueryKey.ASSESSMENT,
+        params.applicationId,
+        params.assessmentId,
+      ],
+      enabled:
+        !workbenchPreview &&
+        Boolean(params.applicationId) &&
+        Boolean(params.assessmentId),
+      queryFn: async ({ signal }) => {
+        const { applicationId, assessmentId } = params;
+        if (!applicationId || !assessmentId)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+        const input = { ...params, applicationId, assessmentId };
+
+        const result = await request<AssessmentRecord>({
+          signal,
+          url: await assessmentPath(input),
+        });
+        return result;
       },
-    );
-    return response.data;
-  };
-  const assessments = async (input: ApplicationSelection) => {
-    const result = await request<{ assessments: AssessmentRecord[] }>({
-      url: `${await appPath(input)}/assessments`,
     });
-    return result.assessments;
-  };
+  const getQueueActivity = (params: Partial<QueueStateInput> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [QueryKey.WORKBENCH, QueryKey.QUEUE, params.state],
+      enabled: !workbenchPreview && Boolean(params.state),
+      queryFn: async ({ signal }) => {
+        const { state } = params;
+        if (!state)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+
+        const result = await request<QueueActivity>({
+          signal,
+          url: `${await root()}/operations/jobs`,
+          params: { state },
+        });
+        return result;
+      },
+    });
+  const getDependencyStatus = () =>
+    queryOptions({
+      retry: false,
+      queryKey: [QueryKey.WORKBENCH, QueryKey.DEPENDENCIES],
+      enabled: !workbenchPreview,
+      queryFn: async ({ signal }) => {
+        const response = await http.get<DependencyStatus>(
+          "/health/dependencies",
+          {
+            timeout: 15000,
+            signal,
+            validateStatus: (status) => status === 200 || status === 503,
+          },
+        );
+        return response.data;
+      },
+    });
+  const getAssessments = (params: Partial<ApplicationSelection> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [
+        QueryKey.WORKBENCH,
+        QueryKey.ASSESSMENTS,
+        params.applicationId,
+      ],
+      enabled: !workbenchPreview && Boolean(params.applicationId),
+      queryFn: async ({ signal }) => {
+        const { applicationId } = params;
+        if (!applicationId)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+        const input = { ...params, applicationId };
+
+        const result = await request<{ assessments: AssessmentRecord[] }>({
+          signal,
+          url: `${await appPath(input)}/assessments`,
+        });
+        return result.assessments;
+      },
+      refetchInterval: (query) =>
+        query.state.data?.some((record) =>
+          ["queued", "running"].includes(record.status),
+        )
+          ? 3000
+          : false,
+    });
   const startAssessment = async (input: AssessmentStart) => {
     const result = await request<{ assessmentId: string }>({
       method: "POST",
@@ -395,22 +689,67 @@ const createWorkbenchService = () => {
     });
     return result;
   };
-  const review = async (input: AssessmentSelection) => {
-    const result = await request<ReviewBundle>({
-      url: `${await assessmentPath(input)}/review`,
+  const getReview = (params: Partial<AssessmentSelection> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [
+        QueryKey.WORKBENCH,
+        QueryKey.REVIEW,
+        params.applicationId,
+        params.assessmentId,
+      ],
+      enabled:
+        !workbenchPreview &&
+        Boolean(params.applicationId) &&
+        Boolean(params.assessmentId),
+      queryFn: async ({ signal }) => {
+        const { applicationId, assessmentId } = params;
+        if (!applicationId || !assessmentId)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+        const input = { ...params, applicationId, assessmentId };
+
+        const result = await request<ReviewBundle>({
+          signal,
+          url: `${await assessmentPath(input)}/review`,
+        });
+        return result;
+      },
     });
-    return result;
-  };
-  const reviewEvents = async (input: ReviewHistorySelection) => {
-    const result = await request<{
-      events: ReviewEvent[];
-      nextCursor: number | null;
-    }>({
-      url: `${await assessmentPath(input)}/review/events`,
-      params: { beforeRevision: input.beforeRevision },
+  const getReviewEvents = (params: Partial<ReviewHistorySelection> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [
+        QueryKey.WORKBENCH,
+        QueryKey.REVIEW_EVENTS,
+        params.assessmentId,
+        params.applicationId,
+        params.beforeRevision,
+      ],
+      enabled:
+        !workbenchPreview &&
+        Boolean(params.applicationId) &&
+        Boolean(params.assessmentId),
+      queryFn: async ({ signal }) => {
+        const { applicationId, assessmentId } = params;
+        if (!applicationId || !assessmentId)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+        const input = { ...params, applicationId, assessmentId };
+
+        const result = await request<{
+          events: ReviewEvent[];
+          nextCursor: number | null;
+        }>({
+          signal,
+          url: `${await assessmentPath(input)}/review/events`,
+          params: { beforeRevision: input.beforeRevision },
+        });
+        return result;
+      },
     });
-    return result;
-  };
   const reviewAction = async (input: ReviewActionInput) => {
     const result = await request<ReviewEvent>({
       method: "POST",
@@ -425,12 +764,34 @@ const createWorkbenchService = () => {
     });
     return result;
   };
-  const reports = async (input: AssessmentSelection) => {
-    const result = await request<{ reports: ReportRecord[] }>({
-      url: `${await assessmentPath(input)}/reports`,
+  const getReports = (params: Partial<AssessmentSelection> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [
+        QueryKey.WORKBENCH,
+        QueryKey.REPORTS,
+        params.assessmentId,
+        params.applicationId,
+      ],
+      enabled:
+        !workbenchPreview &&
+        Boolean(params.applicationId) &&
+        Boolean(params.assessmentId),
+      queryFn: async ({ signal }) => {
+        const { applicationId, assessmentId } = params;
+        if (!applicationId || !assessmentId)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+        const input = { ...params, applicationId, assessmentId };
+
+        const result = await request<{ reports: ReportRecord[] }>({
+          signal,
+          url: `${await assessmentPath(input)}/reports`,
+        });
+        return result.reports;
+      },
     });
-    return result.reports;
-  };
   const createReport = async (input: ReportCreation) => {
     const result = await request<ReportRecord>({
       method: "POST",
@@ -440,12 +801,35 @@ const createWorkbenchService = () => {
     });
     return result;
   };
-  const reportDownload = async (input: ReportSelection) => {
-    const result = await request<Download>({
-      url: `${await assessmentPath(input)}/reports/${encodeURIComponent(input.reportId)}/download`,
+  const getReportDownload = (params: Partial<ReportSelection> = {}) =>
+    queryOptions({
+      queryKey: [
+        QueryKey.WORKBENCH,
+        QueryKey.REPORT_DOWNLOAD,
+        params.applicationId,
+        params.assessmentId,
+        params.reportId,
+      ],
+      retry: false,
+      gcTime: 0,
+      staleTime: 0,
+      enabled:
+        !workbenchPreview &&
+        Boolean(params.applicationId) &&
+        Boolean(params.assessmentId) &&
+        Boolean(params.reportId),
+      queryFn: async ({ signal }) => {
+        const { applicationId, assessmentId, reportId } = params;
+        if (!applicationId || !assessmentId || !reportId)
+          throw new Error("Select the document to download");
+        const input = { ...params, applicationId, assessmentId, reportId };
+        const result = await request<Download>({
+          signal,
+          url: `${await assessmentPath(input)}/reports/${encodeURIComponent(input.reportId)}/download`,
+        });
+        return result;
+      },
     });
-    return result;
-  };
   const retrieve = async (input: PolicyQuery) => {
     const result = await request<{ passages: PolicyPassage[] }>({
       method: "POST",
@@ -462,12 +846,29 @@ const createWorkbenchService = () => {
     });
     return result;
   };
-  const ruleSets = async ({ policyVersionId }: PolicySelection) => {
-    const result = await request<{ ruleSets: RuleSet[] }>({
-      url: `${await root()}/policy-versions/${encodeURIComponent(policyVersionId)}/rule-sets`,
+  const getRuleSets = (params: Partial<PolicySelection> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [
+        QueryKey.WORKBENCH,
+        QueryKey.RULE_SETS,
+        params.policyVersionId,
+      ],
+      enabled: !workbenchPreview && Boolean(params.policyVersionId),
+      queryFn: async ({ signal }) => {
+        const { policyVersionId } = params;
+        if (!policyVersionId)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+
+        const result = await request<{ ruleSets: RuleSet[] }>({
+          signal,
+          url: `${await root()}/policy-versions/${encodeURIComponent(policyVersionId)}/rule-sets`,
+        });
+        return result.ruleSets;
+      },
     });
-    return result.ruleSets;
-  };
   const createRuleSet = async (input: RuleSetCreation) => {
     const result = await request<RuleSet>({
       method: "POST",
@@ -477,12 +878,35 @@ const createWorkbenchService = () => {
     });
     return result;
   };
-  const policyDetails = async ({ policyVersionId }: PolicySelection) => {
-    const result = await request<PolicyDetails>({
-      url: `${await root()}/policy-versions/${encodeURIComponent(policyVersionId)}`,
+  const getPolicyDetails = (params: Partial<PolicySelection> = {}) =>
+    queryOptions({
+      retry: false,
+      queryKey: [
+        QueryKey.WORKBENCH,
+        QueryKey.POLICY_DETAILS,
+        params.policyVersionId,
+      ],
+      enabled: !workbenchPreview && Boolean(params.policyVersionId),
+      queryFn: async ({ signal }) => {
+        const { policyVersionId } = params;
+        if (!policyVersionId)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+
+        const result = await request<PolicyDetails>({
+          signal,
+          url: `${await root()}/policy-versions/${encodeURIComponent(policyVersionId)}`,
+        });
+        return result;
+      },
+      refetchInterval: (query) =>
+        !query.state.error &&
+        query.state.data?.blocking &&
+        query.state.dataUpdateCount < 120
+          ? 5000
+          : false,
     });
-    return result;
-  };
   const transitionPolicy = async (input: PolicyTransition) => {
     const { policyVersionId, requestKey, ...data } = input;
     const result = await request<PolicyVersionRecord>({
@@ -510,45 +934,45 @@ const createWorkbenchService = () => {
     return result;
   };
   return {
-    applications,
+    getApplications,
     createApplication,
-    application,
-    documents,
-    capabilities,
+    getApplication,
+    getDocuments,
+    getCapabilities,
     uploadPolicy,
     removePolicy,
-    policyMetadata,
+    getPolicyMetadata,
     retryPolicyMetadata,
     retryPolicyProcessing,
     retryPolicyIndexing,
     reviewPolicyMetadata,
-    documentDownload,
-    documentPreview,
-    extraction,
-    embeddings,
-    metrics,
+    getDocumentDownload,
+    getDocumentPreview,
+    getExtraction,
+    getEmbeddings,
+    getMetrics,
     startBorrowerExtraction,
-    borrowerExtractions,
-    statementSource,
+    getBorrowerExtractions,
+    getStatementSource,
     calculate,
-    assessmentDetail,
-    queueActivity,
-    dependencyStatus,
-    assessments,
+    getAssessmentDetail,
+    getQueueActivity,
+    getDependencyStatus,
+    getAssessments,
     startAssessment,
     retryAgent,
-    review,
-    reviewEvents,
+    getReview,
+    getReviewEvents,
     reviewAction,
-    reports,
+    getReports,
     createReport,
-    reportDownload,
+    getReportDownload,
     retrieve,
     answer,
-    ruleSets,
+    getRuleSets,
     createRuleSet,
     transitionPolicy,
-    policyDetails,
+    getPolicyDetails,
     transitionRuleSet,
     evaluateRules,
   };
@@ -560,4 +984,3 @@ export const workbenchError = (error: unknown) =>
     : error instanceof Error
       ? error.message
       : "The action could not be completed";
-export default createWorkbenchService();

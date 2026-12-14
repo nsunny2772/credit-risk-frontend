@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { http } from "@src/interceptor/interceptor";
@@ -6,13 +7,20 @@ import type {
   InvestigationRun,
 } from "@src/models/investigation.model";
 import {
-  getInvestigation,
-  getInvestigationCapabilities,
-  getLatestInvestigation,
+  investigationService,
   investigationIsRunning,
-  retryInvestigation,
-  startInvestigation,
 } from "@src/services/investigation.service";
+
+const {
+  getInvestigation,
+  getLatestInvestigation,
+  getInvestigationCapabilities,
+  startInvestigation,
+  retryInvestigation,
+} = investigationService();
+const client = new QueryClient({
+  defaultOptions: { queries: { retry: false, gcTime: 0 } },
+});
 
 const attempt = (
   agent: AgentAttempt["agent"],
@@ -58,7 +66,10 @@ const run = (): InvestigationRun => ({
   followUp: null,
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  client.clear();
+});
 
 describe("investigation API client", () => {
   it("rejects malformed states and swapped agent identities before caching them", async () => {
@@ -66,32 +77,34 @@ describe("investigation API client", () => {
     const invalid = run();
     invalid.agents.cash_flow.agent = "repayment";
     get.mockResolvedValue({ data: invalid });
-    await expect(getInvestigation("C-2084", "run-1")).rejects.toThrow(
-      "Invalid investigation response",
-    );
+    await expect(
+      client.fetchQuery(getInvestigation({ caseId: "C-2084", runId: "run-1" })),
+    ).rejects.toThrow("Invalid investigation response");
     get.mockResolvedValue({ data: { ...run(), agents: null } });
-    await expect(getInvestigation("C-2084", "run-1")).rejects.toThrow(
-      "Invalid investigation response",
-    );
+    await expect(
+      client.fetchQuery(getInvestigation({ caseId: "C-2084", runId: "run-1" })),
+    ).rejects.toThrow("Invalid investigation response");
     get.mockResolvedValue({ data: null });
-    await expect(getInvestigation("C-2084", "run-1")).rejects.toThrow(
-      "Invalid investigation response",
-    );
+    await expect(
+      client.fetchQuery(getInvestigation({ caseId: "C-2084", runId: "run-1" })),
+    ).rejects.toThrow("Invalid investigation response");
   });
 
   it("does not treat malformed availability or latest responses as an enabled empty case", async () => {
     const get = vi.spyOn(http, "get").mockResolvedValue({
       data: { enabled: "true", configured: true, syntheticOnly: true },
     });
-    await expect(getInvestigationCapabilities()).rejects.toThrow(
-      "Invalid investigation availability",
-    );
+    await expect(
+      client.fetchQuery(getInvestigationCapabilities()),
+    ).rejects.toThrow("Invalid investigation availability");
     get.mockResolvedValue({ data: {} });
-    await expect(getLatestInvestigation("C-2084")).rejects.toThrow(
-      "Invalid investigation response",
-    );
+    await expect(
+      client.fetchQuery(getLatestInvestigation({ caseId: "C-2084" })),
+    ).rejects.toThrow("Invalid investigation response");
     get.mockResolvedValue({ data: { run: null } });
-    await expect(getLatestInvestigation("C-2084")).resolves.toBeNull();
+    await expect(
+      client.fetchQuery(getLatestInvestigation({ caseId: "C-2084" })),
+    ).resolves.toBeNull();
   });
   it("starts with server-owned evidence and the supplied idempotency key", async () => {
     const post = vi.spyOn(http, "post").mockResolvedValue({ data: run() });
@@ -108,16 +121,18 @@ describe("investigation API client", () => {
   it("passes cancellation and rejects wrong-case or wrong-run responses", async () => {
     const signal = new AbortController().signal;
     const get = vi.spyOn(http, "get").mockResolvedValue({ data: run() });
-    await getInvestigation("C-2084", "run-1", signal);
+    await client.fetchQuery(
+      getInvestigation({ caseId: "C-2084", runId: "run-1", signal: signal }),
+    );
     expect(get).toHaveBeenCalledWith("/api/cases/C-2084/investigations/run-1", {
       signal,
     });
-    await expect(getInvestigation("C-9999", "run-1")).rejects.toThrow(
-      /does not match/,
-    );
-    await expect(getInvestigation("C-2084", "run-2")).rejects.toThrow(
-      /does not match/,
-    );
+    await expect(
+      client.fetchQuery(getInvestigation({ caseId: "C-9999", runId: "run-1" })),
+    ).rejects.toThrow(/does not match/);
+    await expect(
+      client.fetchQuery(getInvestigation({ caseId: "C-2084", runId: "run-2" })),
+    ).rejects.toThrow(/does not match/);
   });
 
   it("retries only the named failed attempt without resending financial inputs", async () => {

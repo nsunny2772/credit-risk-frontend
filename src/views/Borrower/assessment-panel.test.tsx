@@ -1,30 +1,40 @@
-import { render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
+import { http } from "@src/interceptor/interceptor";
 import { savedAssessment } from "@src/tests/assessment.fixture";
 import { AssessmentPanel } from "./AssessmentPanel";
 
-const mutate = vi.fn();
-vi.mock("@src/services/assessment.service", () => ({
-  useAssessments: () => ({
-    data: [savedAssessment],
-    isPending: false,
-    isError: false,
-    refetch: vi.fn(),
-  }),
-  useRunAssessment: () => ({ mutate, isPending: false, isError: false }),
-}));
-
+afterEach(() => vi.restoreAllMocks());
 it("reuses the request key while a run has not been confirmed", async () => {
-  render(<AssessmentPanel caseId="C-2084" />);
-  await userEvent.click(
-    screen.getByRole("button", { name: "Rerun assessment" }),
+  vi.spyOn(http, "get").mockResolvedValue({
+    data: { assessments: [savedAssessment] },
+  });
+  const post = vi
+    .spyOn(http, "post")
+    .mockRejectedValue(new Error("The response was not confirmed"));
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <AssessmentPanel caseId="C-2084" />
+    </QueryClientProvider>,
   );
-  await userEvent.click(
-    screen.getByRole("button", { name: "Rerun assessment" }),
+  const user = userEvent.setup();
+  const button = await screen.findByRole("button", {
+    name: "Rerun assessment",
+  });
+  await user.click(button);
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  expect(post.mock.calls[0]?.[2]?.headers?.["Idempotency-Key"]).toEqual(
+    post.mock.calls[1]?.[2]?.headers?.["Idempotency-Key"],
   );
-  expect(mutate).toHaveBeenCalledTimes(2);
-  expect(mutate.mock.calls[0]![0]).toEqual(mutate.mock.calls[1]![0]);
-  expect(mutate.mock.calls[0]![0].caseId).toBe("C-2084");
+  expect(post.mock.calls[0]?.[0]).toBe("/api/cases/C-2084/assessments");
+  client.clear();
 });
