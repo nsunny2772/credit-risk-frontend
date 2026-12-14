@@ -195,6 +195,13 @@ const createWorkbenchService = () => {
     onProgress?.(100);
     return completed;
   };
+  const removePolicy = async ({ id }: Selection) => {
+    const result = await request<{ deleted: boolean }>({
+      method: "DELETE",
+      url: `${await root()}/documents/${encodeURIComponent(id)}`,
+    });
+    return result;
+  };
   const policyMetadata = async ({ id }: Selection) => {
     const result = await request<PolicyMetadataResponse>({
       url: `${await root()}/documents/${encodeURIComponent(id)}/metadata`,
@@ -470,6 +477,7 @@ const createWorkbenchService = () => {
     documents,
     capabilities,
     uploadPolicy,
+    removePolicy,
     policyMetadata,
     retryPolicyMetadata,
     reviewPolicyMetadata,

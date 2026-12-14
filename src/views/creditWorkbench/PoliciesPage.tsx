@@ -10,6 +10,7 @@ import {
   Input,
   Modal,
   Progress,
+  Popconfirm,
   Pagination,
   Select,
   Space,
@@ -105,6 +106,13 @@ const PoliciesPage = () => {
       policyForm.resetFields();
     },
   });
+  const remove = useMutation({
+    mutationFn: api.removePolicy,
+    onSuccess: async (_result, input) => {
+      if (source?.id === input.id) setSource(undefined);
+      await cache.invalidateQueries({ queryKey: ["cw", "policies"] });
+    },
+  });
   const answer = useMutation({ mutationFn: api.answer });
   const download = useMutation({
     mutationFn: api.documentDownload,
@@ -130,6 +138,13 @@ const PoliciesPage = () => {
         error={documents.error}
         retry={() => void documents.refetch()}
       />
+      {remove.isError && (
+        <Alert
+          className="cw-section"
+          type="error"
+          message={workbenchError(remove.error)}
+        />
+      )}
       <Card title="Policy documents">
         <Table
           rowKey="id"
@@ -169,6 +184,44 @@ const PoliciesPage = () => {
             {
               title: "Processing",
               render: (_, row) => <Status value={row.processingStatus} />,
+            },
+            {
+              title: "Actions",
+              fixed: "right",
+              render: (_, row) => (
+                <Popconfirm
+                  title={`Delete ${row.title}?`}
+                  description="Removes this policy from the active list. Original files and audit history are retained."
+                  okText="Delete"
+                  cancelText="Cancel"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => remove.mutateAsync({ id: row.id })}
+                  disabled={
+                    workbenchPreview ||
+                    remove.isPending ||
+                    row.policyStatus === "approved" ||
+                    POLICY_PROCESSING_ACTIVE.includes(row.processingStatus)
+                  }
+                >
+                  <Button
+                    danger
+                    type="text"
+                    disabled={
+                      workbenchPreview ||
+                      remove.isPending ||
+                      row.policyStatus === "approved" ||
+                      POLICY_PROCESSING_ACTIVE.includes(row.processingStatus)
+                    }
+                    title={
+                      row.policyStatus === "approved"
+                        ? "Retire this policy before deleting it"
+                        : undefined
+                    }
+                  >
+                    Delete
+                  </Button>
+                </Popconfirm>
+              ),
             },
           ]}
           locale={{

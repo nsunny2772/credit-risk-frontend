@@ -24,6 +24,7 @@ export type ApplicationDraft = Pick<
 export interface DocumentRecord {
   uploadFirst?: boolean;
   metadataStatus?: string | null;
+  policyStatus?: string | null;
   id: string;
   type: "policy" | "borrower";
   applicationId: string | null;
