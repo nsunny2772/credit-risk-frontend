@@ -4,7 +4,6 @@ import axios from "axios";
 import { deserialize } from "serializr";
 
 import {
-  POLICY_PROCESSING_ACTIVE,
   POLICY_REFRESH_INTERVAL_MS,
   POLICY_REFRESH_LIMIT,
 } from "@src/constants/workbench.constants";
@@ -33,6 +32,7 @@ import type {
   CursorInput,
   DocumentRecord,
   DocumentListInput,
+  DocumentProgressSelection,
   PolicyUpload,
   AssessmentSelection,
   AssessmentStart,
@@ -54,6 +54,7 @@ import {
   ApplicationRecord,
   ApplicationResponse,
   DocumentPage,
+  DocumentProgressSnapshot,
   CapabilitiesResponse,
   DocumentUploadResponse,
   DeletedResponse,
@@ -230,21 +231,46 @@ export const creditWorkbenchService = () => {
         });
         return result;
       },
-      refetchInterval: (query) =>
-        params.type === "policy" &&
-        !query.state.error &&
-        query.state.dataUpdateCount < POLICY_REFRESH_LIMIT &&
-        query.state.data?.attachments.some(
-          (row) =>
-            POLICY_PROCESSING_ACTIVE.includes(row.processingStatus) ||
-            (row.uploadFirst &&
-              ["PENDING", "PROCESSING"].includes(
-                row.metadataStatus ?? "PENDING",
-              )),
-        )
-          ? POLICY_REFRESH_INTERVAL_MS
-          : false,
     });
+  const getDocumentProgress = (
+    params: Partial<DocumentProgressSelection> = {},
+  ) =>
+    queryOptions({
+      retry: false,
+      queryKey: [
+        QueryKey.WORKBENCH,
+        QueryKey.DOCUMENT_PROGRESS,
+        params.documentId,
+      ],
+      enabled:
+        !workbenchPreview &&
+        Boolean(params.documentId) &&
+        params.enabled !== false,
+      queryFn: async ({ signal }) => {
+        const { documentId } = params;
+        if (!documentId)
+          throw new Error(
+            "Select the required record before loading its information",
+          );
+
+        const result = await request<DocumentProgressSnapshot>({
+          model: DocumentProgressSnapshot,
+          signal,
+          url: generatePath(API_ROUTES.GET_DOCUMENT_STATUS, {
+            organizationId: encodeURIComponent(await getWorkspaceId()),
+            documentId: encodeURIComponent(documentId),
+          }),
+        });
+        return result;
+      },
+    });
+  const getDocumentEventsUrl = async ({ id }: Selection) => {
+    const path = generatePath(API_ROUTES.GET_DOCUMENT_EVENTS, {
+      organizationId: encodeURIComponent(await getWorkspaceId()),
+      documentId: encodeURIComponent(id),
+    });
+    return `${API_ROUTES.BASE_URL}${path}`;
+  };
   const getCapabilities = () =>
     queryOptions({
       retry: false,
@@ -358,12 +384,6 @@ export const creditWorkbenchService = () => {
         });
         return result;
       },
-      refetchInterval: (query) =>
-        query.state.dataUpdateCount < 120 &&
-        (!query.state.data?.metadata ||
-          ["PENDING", "PROCESSING"].includes(query.state.data.metadata.status))
-          ? 5000
-          : false,
     });
   const retryPolicyIndexing = async ({
     id,
@@ -1119,6 +1139,8 @@ export const creditWorkbenchService = () => {
     createApplication,
     getApplication,
     getDocuments,
+    getDocumentProgress,
+    getDocumentEventsUrl,
     getCapabilities,
     uploadPolicy,
     removePolicy,

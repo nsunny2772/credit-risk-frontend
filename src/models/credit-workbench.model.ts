@@ -979,6 +979,81 @@ export class DocumentUploadResponse extends DocumentRecord {
   upload: UploadTarget | null = null;
 }
 
+export class DocumentProgressStageSnapshot {
+  @serializable
+  stage: string = "";
+
+  @serializable
+  status: string = "";
+
+  @serializable
+  errorCode: string | null = null;
+
+  @serializable
+  startedAt: string | null = null;
+
+  @serializable
+  completedAt: string | null = null;
+
+  @serializable
+  updatedAt: string = "";
+}
+
+export class DocumentProgressFailure {
+  @serializable
+  stage: string = "";
+
+  @serializable
+  code: string = "";
+
+  @serializable
+  message: string = "";
+
+  @serializable
+  at: string = "";
+}
+
+export class DocumentProgressSnapshot {
+  @serializable
+  documentId: string = "";
+
+  @serializable
+  overallStatus: string = "";
+
+  @serializable
+  currentStage: string = "";
+
+  @serializable
+  stage: string = "";
+
+  @serializable
+  status: string = "";
+
+  @serializable(list(object(DocumentProgressStageSnapshot)))
+  stages: DocumentProgressStageSnapshot[] = [];
+
+  @serializable
+  startedAt: string = "";
+
+  @serializable
+  completedAt: string | null = null;
+
+  @serializable
+  updatedAt: string = "";
+
+  @serializable
+  message: string = "";
+
+  @serializable(object(DocumentProgressFailure))
+  failure: DocumentProgressFailure | null = null;
+
+  @serializable
+  metadataStatus: string | null = null;
+
+  @serializable
+  reviewRequired: boolean = false;
+}
+
 export class WorkspaceResponse {
   @serializable
   workspaceId: string = "";

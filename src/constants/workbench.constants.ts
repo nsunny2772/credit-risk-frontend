@@ -70,3 +70,28 @@ export const POLICY_PROCESSING_ACTIVE = [
 ];
 export const POLICY_REFRESH_INTERVAL_MS = 5000;
 export const POLICY_REFRESH_LIMIT = 24;
+export const DOCUMENT_PROGRESS_EVENTS = [
+  "document.progress",
+  "document.completed",
+  "document.failed",
+  "document.review_required",
+] as const;
+export const DOCUMENT_PROGRESS_TERMINAL_STATUSES = [
+  "COMPLETED",
+  "FAILED",
+  "REVIEW_REQUIRED",
+] as const;
+
+export const DOCUMENT_STAGE_LABELS: Record<string, string> = {
+  UPLOADED: "Uploaded",
+  QUEUED: "Added to processing queue",
+  TEXTRACT_SUBMITTED: "Textract extraction submitted",
+  TEXTRACT_PROCESSING: "Textract extraction in progress",
+  TEXTRACT_COMPLETED: "Textract extraction completed",
+  NORMALIZATION_PROCESSING: "Normalizing extracted content",
+  NORMALIZATION_COMPLETED: "Normalization completed",
+  QUALITY_VALIDATION: "Quality validation",
+  METADATA_EXTRACTION: "Extracting policy metadata",
+  CHUNKING: "Structure-aware chunking",
+  COMPLETED: "Processing completed",
+};

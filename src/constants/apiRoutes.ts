@@ -9,6 +9,10 @@ export const API_ROUTES = {
   ORIGIN_URL: origin,
   BASE_URL: version ? `${origin}/${version}` : origin,
   GET_WORKSPACE: "/workbench/workspace",
+  GET_DOCUMENT_STATUS:
+    "/workbench/organizations/:organizationId/documents/:documentId/status",
+  GET_DOCUMENT_EVENTS:
+    "/workbench/organizations/:organizationId/documents/:documentId/events",
   GET_APPLICATIONS: "/workbench/organizations/:organizationId/applications",
   GET_APPLICATION:
     "/workbench/organizations/:organizationId/applications/:applicationId",

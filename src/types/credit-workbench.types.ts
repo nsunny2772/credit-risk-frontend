@@ -88,6 +88,11 @@ export interface DocumentListInput extends CursorInput {
   type: "policy" | "borrower";
   applicationId?: string;
 }
+export interface DocumentProgressSelection {
+  documentId?: string;
+  enabled?: boolean;
+}
+export type DocumentProgressConnection = "connecting" | "live" | "offline";
 
 export interface MetricCalculationSelection extends ApplicationSelection {
   calculation: FinancialCalculation;

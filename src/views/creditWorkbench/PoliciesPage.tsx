@@ -27,6 +27,7 @@ import type {
   PolicyReviewSelection,
 } from "@src/types/policy-governance.types";
 import PolicyMetadata from "./PolicyMetadata";
+import PolicyProgress from "./PolicyProgress";
 import {
   creditWorkbenchService,
   workbenchError,
@@ -92,12 +93,17 @@ const PoliciesPage = () => {
   });
   const upload = useMutation({
     mutationFn: (input: PolicyUpload) => uploadPolicy(input),
-    onSuccess: async () => {
+    onSuccess: async (uploaded) => {
       await cache.invalidateQueries({
         queryKey: [QueryKey.WORKBENCH, QueryKey.POLICIES],
       });
       setShowUpload(false);
       setFile(undefined);
+      setProgress(0);
+      setPage(1);
+      setReviewAction(undefined);
+      setReviewContext({ reason: "", confirmed: false });
+      setSource(uploaded);
       policyForm.resetFields();
     },
   });
@@ -621,6 +627,9 @@ const PoliciesPage = () => {
           </Button>
         </Space>
         {!workbenchPreview && source && (
+          <PolicyProgress documentId={source.id} />
+        )}
+        {!workbenchPreview && source && (
           <section className="cw-section">
             <Typography.Title level={4}>Review notes</Typography.Title>
             <label htmlFor="policy-review-reason">Review reason</label>
@@ -721,8 +730,8 @@ const PoliciesPage = () => {
         <p className="cw-muted">
           Review the original source when text or table extraction needs
           clarification. Local indexing starts after structural validation;
-          indexing does not approve the policy. Processing refreshes for up to
-          two minutes, then use Refresh processing.
+          indexing does not approve the policy. Processing progress updates
+          live; reopened policies restore the latest saved stage.
         </p>
       </Drawer>
     </>

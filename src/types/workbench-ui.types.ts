@@ -37,6 +37,9 @@ export interface StatusProps {
 export interface PolicyGovernanceProps {
   documents: import("@src/types/credit-workbench.types").DocumentRecord[];
 }
+export interface PolicyProgressProps {
+  documentId: string;
+}
 export interface PolicyApprovalValues {
   action: "approve" | "retire";
   effectiveFrom?: string;

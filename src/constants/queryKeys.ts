@@ -43,4 +43,5 @@ export enum QueryKey {
   ORGANIZATIONS = "organizations",
   DOCUMENTS = "documents",
   DOCUMENT_CAPABILITIES = "document_capabilities",
+  DOCUMENT_PROGRESS = "document_progress",
 }

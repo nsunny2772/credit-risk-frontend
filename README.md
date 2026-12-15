@@ -61,7 +61,9 @@ The desktop UI makes no login/token requests. Existing JWT requirements outside 
 
 ## Policy processing progress
 
-Policy lists refresh while extraction/chunking is active, and the source drawer shows embedding-run status with a manual refresh action. Automatic refresh is bounded to 24 successful updates at five-second intervals and stops on errors. Source extraction now supports page navigation. Indexing is technical processing, not policy approval. No upload, worker or provider calls were exercised.
+Policy processing uses the backend's persisted status and native server-sent events. `GET .../documents/:documentId/status` supplies the initial PostgreSQL snapshot, so refresh, reconnect and reopening the drawer recover the latest stage. The drawer opens automatically after a successful upload.
+
+`EventSource` connects to `GET .../documents/:documentId/events` and consumes `document.progress`, `document.completed`, `document.failed` and `document.review_required`. Events update the stage timeline and invalidate policy, metadata, extraction and indexing caches; the normal policy-list polling has been removed. If the event stream is unavailable, the UI shows the saved snapshot and a manual refresh action rather than polling. Native reconnects fetch a fresh status snapshot; the backend does not provide event replay. Indexing-run polling remains bounded and is separate from document processing. Indexing is technical processing, not policy approval. No upload, worker or provider calls were exercised.
 
 ## AWS Amplify Hosting
 
