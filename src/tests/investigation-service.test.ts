@@ -114,7 +114,7 @@ describe("investigation API client", () => {
       startInvestigation({ caseId: "C-2084", requestKey: "request-1" }),
     ).resolves.toEqual(run());
     expect(post).toHaveBeenCalledWith(
-      "/api/cases/C-2084/investigations",
+      "/cases/C-2084/investigations",
       {},
       { headers: { "Idempotency-Key": "request-1" } },
     );
@@ -128,7 +128,7 @@ describe("investigation API client", () => {
     await client.fetchQuery(
       getInvestigation({ caseId: "C-2084", runId: "run-1", signal: signal }),
     );
-    expect(get).toHaveBeenCalledWith("/api/cases/C-2084/investigations/run-1", {
+    expect(get).toHaveBeenCalledWith("/cases/C-2084/investigations/run-1", {
       signal,
     });
     await expect(
@@ -151,7 +151,7 @@ describe("investigation API client", () => {
       failedAttemptId: "old-attempt",
     });
     expect(post).toHaveBeenCalledWith(
-      "/api/cases/C-2084/investigations/run-1/retry",
+      "/cases/C-2084/investigations/run-1/retry",
       { agent: "cash_flow", failedAttemptId: "old-attempt" },
       { headers: { "Idempotency-Key": "retry-1" } },
     );

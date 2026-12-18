@@ -85,12 +85,12 @@ it("uploads the selected PNG as raw bytes and fetches the saved original as a bl
   ).toBeInTheDocument();
   await waitFor(() =>
     expect(get).toHaveBeenCalledWith(
-      "/api/cases/C-2084/documents/doc-1/content",
+      "/cases/C-2084/documents/doc-1/content",
       expect.objectContaining({ responseType: "blob" }),
     ),
   );
   expect(post).toHaveBeenCalledWith(
-    "/api/cases/C-2084/evidence-requests/request-1/documents",
+    "/cases/C-2084/evidence-requests/request-1/documents",
     file,
     {
       headers: {

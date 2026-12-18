@@ -35,6 +35,6 @@ it("reuses the request key while a run has not been confirmed", async () => {
   expect(post.mock.calls[0]?.[2]?.headers?.["Idempotency-Key"]).toEqual(
     post.mock.calls[1]?.[2]?.headers?.["Idempotency-Key"],
   );
-  expect(post.mock.calls[0]?.[0]).toBe("/api/cases/C-2084/assessments");
+  expect(post.mock.calls[0]?.[0]).toBe("/cases/C-2084/assessments");
   client.clear();
 });

@@ -108,7 +108,7 @@ it("keeps fulfilled requests in history while the transfer still needs separate 
 it("distinguishes configured checks from reference-only policy sources", async () => {
   const policy = savedAssessment.inputs.policy;
   vi.spyOn(axiosInstance, "get").mockImplementation(async (path) =>
-    path === "/api/policies/configuration"
+    path === "/policies/configuration"
       ? {
           data: {
             checks: [
@@ -238,7 +238,7 @@ it("opens the exact recorded agent snapshot instead of requesting the current in
   expect(
     screen.queryByText("Checking cash-flow evidence"),
   ).not.toBeInTheDocument();
-  expect(get).toHaveBeenCalledWith("/api/cases/C-2084/investigation-events/7");
+  expect(get).toHaveBeenCalledWith("/cases/C-2084/investigation-events/7");
   expect(
     get.mock.calls.some(([path]) => path.includes("/investigations/")),
   ).toBe(false);

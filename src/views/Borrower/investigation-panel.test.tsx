@@ -82,9 +82,9 @@ it("keeps Run investigation disabled when model/demo access is unavailable", asy
 it("starts both cards, shows partial results and retries only the failed agent", async () => {
   let current: InvestigationRun | null = null;
   vi.spyOn(axiosInstance, "get").mockImplementation(async (url) => {
-    if (url === "/api/investigations/capabilities")
+    if (url === "/investigations/capabilities")
       return { data: { enabled: true, configured: true, syntheticOnly: true } };
-    if (url === "/api/cases/C-2084/investigations")
+    if (url === "/cases/C-2084/investigations")
       return { data: { run: current } };
     return { data: structuredClone(current) };
   });
@@ -137,7 +137,7 @@ it("starts both cards, shows partial results and retries only the failed agent",
   );
   await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
   expect(post.mock.calls[1]![0]).toBe(
-    "/api/cases/C-2084/investigations/run-1/retry",
+    "/cases/C-2084/investigations/run-1/retry",
   );
   expect(post.mock.calls[1]![1]).toEqual({
     agent: "cash_flow",
@@ -149,7 +149,7 @@ it("starts both cards, shows partial results and retries only the failed agent",
 it("reuses the start idempotency key after an unconfirmed network response", async () => {
   vi.spyOn(axiosInstance, "get").mockImplementation(async (url) => ({
     data:
-      url === "/api/investigations/capabilities"
+      url === "/investigations/capabilities"
         ? { enabled: true, configured: true, syntheticOnly: true }
         : { run: null },
   }));
@@ -186,10 +186,9 @@ it("retains saved findings when progress refresh fails", async () => {
     },
   ];
   vi.spyOn(axiosInstance, "get").mockImplementation(async (url) => {
-    if (url === "/api/investigations/capabilities")
+    if (url === "/investigations/capabilities")
       return { data: { enabled: true, configured: true, syntheticOnly: true } };
-    if (url === "/api/cases/C-2084/investigations")
-      return { data: { run: saved } };
+    if (url === "/cases/C-2084/investigations") return { data: { run: saved } };
     throw new Error("refresh failed");
   });
   show();
