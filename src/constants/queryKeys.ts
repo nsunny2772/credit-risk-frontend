@@ -1,5 +1,6 @@
 export enum QueryKey {
   POLICIES = "policies",
+  POLICY_DOCUMENTS = "policy_documents",
   STATEMENT_SOURCE = "statement_source",
   ASSESSMENTS = "assessments",
   BORROWERS = "borrowers",
