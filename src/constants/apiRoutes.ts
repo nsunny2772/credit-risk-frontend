@@ -10,6 +10,8 @@ export const API_ROUTES = {
   GET_BORROWERS: "/borrowers",
   GET_BORROWER: "/borrowers/:id",
   POLICIES: "/policies",
+  DOCUMENT_UPLOAD: "/documents/:type",
+  COMPLETE_DOCUMENT_UPLOAD: "/documents/:type/:documentId/complete",
   GET_EVIDENCE_REQUESTS: "/cases/:caseId/evidence-requests",
   GET_INVESTIGATION_CAPABILITIES: "/investigations/capabilities",
   GET_LATEST_INVESTIGATION: "/cases/:caseId/investigations",
