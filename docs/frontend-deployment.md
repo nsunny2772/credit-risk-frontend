@@ -6,7 +6,7 @@
 
 Repository: `nsunny2772/credit-risk-management-frontend`. Production branch: `main`. The AWS console connection is reported as already configured; it has not been inspected or exercised during this migration. No GitHub deployment action, webhook, AWS CLI trigger or Amplify SDK is needed.
 
-This hosts the static React/Vite frontend only. The API, worker, PostgreSQL, Redis, private document S3 storage, Textract and Bedrock remain separate backend services. No AWS resources are deleted or provisioned by these changes.
+This hosts the static React/Vite frontend only. The legacy PostgreSQL-backed API remains a separate backend service. No AWS resources are deleted or provisioned by these changes.
 
 ## GitHub Actions
 
@@ -42,13 +42,12 @@ Select the job check **Frontend Checks**, not the removed **deploy frontend** jo
 4. Configure the following production branch environment variables. Save and rebuild when they change; Vite embeds them at build time.
 5. Configure the SPA rewrite below. Confirm the managed HTTPS domain once the deployment succeeds. Custom-domain setup is optional and separate.
 
-| Variable                 | Initial preview | Live API mode                                                                                 |
-| ------------------------ | --------------- | --------------------------------------------------------------------------------------------- |
-| `VITE_WORKBENCH_PREVIEW` | `true`          | `false`                                                                                       |
-| `VITE_API_BASE_URL`      | Leave unset     | Hosted HTTPS backend origin, without `/api/underwriting`                                      |
-| `VITE_WORKSPACE_ID`      | Leave unset     | Optional existing backend workspace UUID; if unset, the API must support workspace resolution |
+| Variable            | Value                                       |
+| ------------------- | ------------------------------------------- |
+| `VITE_API_BASE_URL` | Hosted HTTPS backend origin, without `/api` |
+| `VITE_API_VERSION`  | API prefix, defaults to `api`               |
 
-The frontend environment behavior is unchanged. Local development still uses `.env`/the Vite proxy. `API_PROXY_TARGET` controls only the Vite development server; Amplify does not run that proxy. A deployed preview does not exercise uploads, OCR, embeddings or agents. The current backend's automatic no-login workspace is loopback-only and cannot be used as a public backend unchanged.
+Local development uses `.env`/the Vite proxy. `API_PROXY_TARGET` controls only the Vite development server; Amplify does not run that proxy.
 
 Every `VITE_` value is public browser configuration. Never put AWS keys, database/Redis credentials, auth secrets, model keys or signed download URLs here. Static hosting needs no frontend AWS SDK or application IAM credentials.
 
@@ -60,7 +59,7 @@ Vite has no `build.outDir` override, so its production output is `dist`. Only `d
 
 ## SPA routing
 
-The application uses React Router browser routes: `/`, `/policies`, `/applications`, `/applications/:applicationId`, `/review`, `/audit` and `/operations`. These routes need the same `index.html` when opened directly or refreshed.
+The application uses React Router browser routes: `/`, `/borrowers/:borrowerId`, `/review-queue`, `/audit` and `/policies`. These routes need the same `index.html` when opened directly or refreshed.
 
 In Amplify Hosting → Rewrites and redirects, add this **200 rewrite**, preserving any intentional existing domain redirects above it. Replace any broad catch-all SPA rule with this extensionless-path rule:
 
@@ -77,7 +76,7 @@ In Amplify Hosting → Rewrites and redirects, add this **200 rewrite**, preserv
 
 Current application paths and UUIDs contain no dots. This deliberately matches only extensionless paths; `.js`, `.css`, image/font files and source maps are not rewritten, including missing files. Do not add a `/<*> → /index.html` fallback that turns missing assets into HTML. Revisit this rule if future application paths contain dots. This console rule is documented, not automatically applied by `amplify.yml`.
 
-After deployment, verify `/applications` and an existing application's deep link by navigating directly and refreshing. Confirm a generated `/assets/*.js` response is JavaScript and `/assets/missing.js` and `/assets/missing.css` return not-found responses rather than `index.html`. These hosted checks have not run.
+After deployment, verify `/policies` and a borrower deep link such as `/borrowers/B-2084` by navigating directly and refreshing. Confirm a generated `/assets/*.js` response is JavaScript and `/assets/missing.js` and `/assets/missing.css` return not-found responses rather than `index.html`. These hosted checks have not run.
 
 ## Monitoring and troubleshooting
 
@@ -89,7 +88,6 @@ Open Amplify → application → `main` → latest deployment. Confirm its commi
 - Validation failure: fix the reported check through a PR; do not disable checks in Amplify.
 - Missing artifacts: confirm a successful Vite build and `dist` output.
 - Blank page or nested-route failure: inspect asset responses and the rewrite rule. Do not route missing assets to HTML.
-- Preview shown unexpectedly: inspect the branch's `VITE_WORKBENCH_PREVIEW` and rebuild.
 - API errors: confirm a reachable HTTPS backend, backend access configuration and CORS for the exact Amplify origin. Localhost points to the visitor's computer.
 
 ### Manual redeployment and rollback
@@ -108,7 +106,7 @@ After Amplify has successfully deployed and its automatic rebuild is verified, t
 - Frontend-only `FRONTEND_AWS_ROLE_ARN`, `FRONTEND_S3_BUCKET`, `FRONTEND_CLOUDFRONT_DISTRIBUTION_ID` and the old `frontend-production` environment.
 - Frontend deployment copies of `AWS_REGION` and `VITE_*` variables after transferring the needed public settings to Amplify.
 
-The frontend-only IAM deployment role can be retired after confirming it has no other consumers. Do not remove an account-wide GitHub OIDC provider used by other applications. Existing frontend hosting resources may be reviewed separately after migration; no actual AWS or GitHub resources/settings are changed here. Backend document buckets, storage credentials, Textract and Bedrock permissions must remain.
+The frontend-only IAM deployment role can be retired after confirming it has no other consumers. Do not remove an account-wide GitHub OIDC provider used by other applications. Existing frontend hosting resources may be reviewed separately after migration; no actual AWS or GitHub resources/settings are changed here.
 
 ## Migration checklist
 
