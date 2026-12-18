@@ -1,8 +1,9 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { queryClient } from "@src/config/queryClient";
 import { axiosInstance } from "@src/interceptor/interceptor";
 import type { BorrowerWorkspace } from "@src/models/borrower.model";
 import type { EvidenceRequest } from "@src/services/evidence-request.service";
@@ -52,20 +53,15 @@ const saved: EvidenceRequest = {
 };
 const show = () =>
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({
-          defaultOptions: {
-            queries: { retry: false },
-            mutations: { retry: false },
-          },
-        })
-      }
-    >
+    <QueryClientProvider client={queryClient}>
       <StatementRequests data={data} />
     </QueryClientProvider>,
   );
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => queryClient.clear());
+afterEach(() => {
+  vi.restoreAllMocks();
+  queryClient.clear();
+});
 
 it("saves a request and reloads its persisted status without changing coverage", async () => {
   let requests: EvidenceRequest[] = [];
@@ -85,7 +81,7 @@ it("saves a request and reloads its persisted status without changing coverage",
   expect(await screen.findByText("Statement requested")).toBeInTheDocument();
   expect(screen.getByText("missing")).toBeInTheDocument();
   expect(post).toHaveBeenCalledWith(
-    "/api/cases/C-2084/evidence-requests",
+    "/cases/C-2084/evidence-requests",
     { statementId: "S-2026-08" },
     { headers: { "Idempotency-Key": expect.any(String) } },
   );

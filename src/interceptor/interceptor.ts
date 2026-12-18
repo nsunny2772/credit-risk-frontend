@@ -2,7 +2,6 @@ import axios, {
   CanceledError,
   type AxiosError,
   type AxiosResponse,
-  type InternalAxiosRequestConfig,
 } from "axios";
 import { deserialize } from "serializr";
 
@@ -32,26 +31,6 @@ export const axiosInstance = axios.create({
   baseURL: API_ROUTES.BASE_URL,
   timeout: API_TIMEOUT_MS,
 });
-let bearerToken: string | undefined;
-
-export const setBearerToken = (token?: string | null) => {
-  bearerToken = token?.trim() || undefined;
-};
-
-const attachBearerToken = (config: InternalAxiosRequestConfig) => {
-  const base = new URL(API_ROUTES.BASE_URL || "/", window.location.origin);
-  const requestBase = new URL(
-    config.baseURL || base.href,
-    window.location.origin,
-  );
-  const target = new URL(config.url || "", requestBase);
-  if (bearerToken && target.origin === base.origin) {
-    config.headers.set("Authorization", `Bearer ${bearerToken}`);
-  } else {
-    config.headers.delete("Authorization");
-  }
-  return config;
-};
 
 const getRetryDelay = (error: AxiosError): number | undefined => {
   const config = error.config;
@@ -157,7 +136,6 @@ const handleResponseError = async (error: unknown): Promise<AxiosResponse> => {
   throw normalizeError(error);
 };
 
-axiosInstance.interceptors.request.use(attachBearerToken);
 axiosInstance.interceptors.response.use(undefined, handleResponseError);
 
 export default axiosInstance;
